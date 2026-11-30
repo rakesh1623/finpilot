@@ -1,15 +1,14 @@
+
 import type { Metadata } from "next";
 
 import {
-    FeaturePlaceholder,
-} from "@/components/shared/feature-placeholder";
+    CategoriesPage,
+} from "@/features/categories/components/categories-page";
 
 export const metadata: Metadata = {
     title: "Categories",
 };
 
-export default function CategoriesPage() {
-    return (
-        <FeaturePlaceholder href="/categories" />
-    );
+export default function Page() {
+    return <CategoriesPage />;
 }

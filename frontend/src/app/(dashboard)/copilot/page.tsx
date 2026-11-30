@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 
 import {
-    FeaturePlaceholder,
-} from "@/components/shared/feature-placeholder";
+    FinancialCopilot,
+} from "@/features/copilot/components/financial-copilot";
 
 export const metadata: Metadata = {
-    title: "AI Copilot",
+    title: "Financial Copilot",
+
+    description:
+        "Analyze your finances with FinPilot AI.",
 };
 
 export default function CopilotPage() {
-    return (
-        <FeaturePlaceholder href="/copilot" />
-    );
+    return <FinancialCopilot />;
 }

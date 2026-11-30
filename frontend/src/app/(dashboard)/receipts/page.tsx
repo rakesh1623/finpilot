@@ -1,15 +1,14 @@
+
 import type { Metadata } from "next";
 
 import {
-    FeaturePlaceholder,
-} from "@/components/shared/feature-placeholder";
+    ReceiptsPage,
+} from "@/features/receipts/components/receipts-page";
 
 export const metadata: Metadata = {
-    title: "Receipts",
+    title: "AI receipt scanner",
 };
 
-export default function ReceiptsPage() {
-    return (
-        <FeaturePlaceholder href="/receipts" />
-    );
+export default function Page() {
+    return <ReceiptsPage />;
 }

@@ -94,7 +94,7 @@ export default function SettingsPage() {
                                 Full name
                             </dt>
 
-                            <dd className="break-words font-medium">
+                            <dd className="wrap-break-word font-medium">
                                 {user?.name ?? "—"}
                             </dd>
                         </div>
