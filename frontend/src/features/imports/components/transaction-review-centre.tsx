@@ -1,12 +1,14 @@
 
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ConfirmationDialog } from "@/components/shared/confirmation-dialog";
 
 import {
     useGetTransactionReviewsQuery,
@@ -16,6 +18,7 @@ import {
 
 import type {
     TransactionReviewRow,
+    ImportBatchStatus,
     TransactionNature,
     ReviewPaymentMethod,
     ReviewEffectiveData,
@@ -32,6 +35,9 @@ type CategoryOption = {
 type Props = {
     batchId: string;
     categories: CategoryOption[];
+    batchStatus: ImportBatchStatus;
+    parentBusy: boolean;
+    onConfirmStatement: () => Promise<void>;
 };
 
 const NATURES: TransactionNature[] = [
@@ -100,6 +106,9 @@ function formatAmount(row: TransactionReviewRow) {
 export function TransactionReviewCentre({
     batchId,
     categories,
+    batchStatus,
+    parentBusy,
+    onConfirmStatement,
 }: Props) {
     const [page, setPage] = useState(1);
 
@@ -123,6 +132,10 @@ export function TransactionReviewCentre({
         keepDuplicate: boolean;
     } | null>(null);
 
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const confirmingRef = useRef(false);
+
     const query = useGetTransactionReviewsQuery({
         batchId,
         page,
@@ -131,6 +144,10 @@ export function TransactionReviewCentre({
         nature,
         duplicateMatch: duplicate,
         search: search || undefined,
+    }, {
+        refetchOnFocus: true,
+        refetchOnReconnect: true,
+        refetchOnMountOrArgChange: true,
     });
 
     const [updateReview, updateState] =
@@ -145,12 +162,53 @@ export function TransactionReviewCentre({
     const summary = data?.summary;
 
     const busy =
+        parentBusy ||
+        confirming ||
         updateState.isLoading ||
         bulkState.isLoading ||
         query.isFetching;
 
     const editable =
+        batchStatus === "REVIEW" &&
         data?.batch.status === "REVIEW";
+
+    const completed =
+        batchStatus === "COMPLETED" ||
+        data?.batch.status === "COMPLETED";
+
+    const canConfirm =
+        editable &&
+        !busy &&
+        !query.isError &&
+        editing === null &&
+        summary?.readyForConfirmation === true;
+
+    async function handleConfirmStatement() {
+        if (confirmingRef.current || busy) return;
+        if (!canConfirm) {
+            setConfirmOpen(false);
+            toast.error("Review data changed. Check the latest review status before confirming.");
+            return;
+        }
+
+        confirmingRef.current = true;
+        setConfirming(true);
+
+        try {
+            await onConfirmStatement();
+        } finally {
+            // Require a fresh review snapshot after any confirmation attempt.
+            setConfirmOpen(false);
+            setSelected([]);
+            try {
+                await query.refetch().unwrap();
+            } catch {
+                // The review query error state offers a retry.
+            }
+            confirmingRef.current = false;
+            setConfirming(false);
+        }
+    }
 
     const selectableRows = rows.filter(
         row =>
@@ -178,6 +236,8 @@ export function TransactionReviewCentre({
         changes?: ReviewEffectiveData,
         keepDuplicate = false
     ) {
+        if (!editable || busy || confirmOpen || confirmingRef.current) return;
+
         try {
             await updateReview({
                 batchId,
@@ -202,29 +262,111 @@ export function TransactionReviewCentre({
         }
     }
 
+    function isReadyToApprove(row: TransactionReviewRow) {
+        const {
+            nature,
+            categoryId,
+            description,
+        } = row.effectiveData;
+
+        if (
+            row.status !== "PENDING" ||
+            row.reviewStatus !== "PENDING" ||
+            row.duplicateMatch === "EXACT" ||
+            nature === "UNKNOWN" ||
+            !description.trim()
+        ) {
+            return false;
+        }
+
+        if (
+            row.duplicateMatch === "POSSIBLE" &&
+            row.duplicateResolution !== "KEEP"
+        ) {
+            return false;
+        }
+
+        if (nature === "REGULAR" && !categoryId) {
+            return false;
+        }
+
+        if (
+            nature === "LOAN_PROCEEDS" &&
+            row.type !== "INCOME"
+        ) {
+            return false;
+        }
+
+        if (
+            ["DEBT_REPAYMENT", "CASH_WITHDRAWAL"].includes(nature) &&
+            row.type !== "EXPENSE"
+        ) {
+            return false;
+        }
+
+        if (
+            categoryId &&
+            !categories.some(
+                category =>
+                    category.id === categoryId &&
+                    category.type === row.type
+            )
+        ) {
+            return false;
+        }
+
+        return true;
+    }
+
+    const readyRowsOnPage =
+        selectableRows.filter(isReadyToApprove);
+
+    const readySelectedRows =
+        readyRowsOnPage.filter(row =>
+            selected.includes(row.id)
+        );
+
+    const readyCount =
+        selected.length > 0
+            ? readySelectedRows.length
+            : readyRowsOnPage.length;
+
     async function performBulk(
         action: "APPROVE" | "EXCLUDE" | "RESET"
     ) {
-        const selectedRows = selectableRows.filter(
-            row => selected.includes(row.id)
-        );
+        if (
+            !editable ||
+            busy ||
+            confirmOpen ||
+            confirmingRef.current ||
+            query.isError ||
+            editing !== null
+        ) {
+            return;
+        }
+
+        const selectedRows =
+            action === "APPROVE" && selected.length === 0
+                ? readyRowsOnPage
+                : selectableRows.filter(
+                    row => selected.includes(row.id)
+                );
 
         if (!selectedRows.length) return;
 
-        if (
-            action === "APPROVE" &&
-            selectedRows.some(row =>
-                row.effectiveData.nature === "UNKNOWN" ||
-                (
-                    row.duplicateMatch === "POSSIBLE" &&
-                    row.duplicateResolution !== "KEEP"
-                )
-            )
-        ) {
-            toast.error(
-                "Resolve unknown classifications and possible duplicates first"
-            );
+        // For approval, process only eligible transactions.
+        const eligibleRows =
+            action === "APPROVE"
+                ? selectedRows.filter(isReadyToApprove)
+                : selectedRows;
 
+        const skippedCount =
+            selectedRows.length - eligibleRows.length;
+
+        if (!eligibleRows.length) {
+            toast.info(
+                "No selected transactions are ready for approval"
+            );
             return;
         }
 
@@ -233,17 +375,25 @@ export function TransactionReviewCentre({
                 batchId,
                 action,
 
-                rows: selectedRows.map(row => ({
+                rows: eligibleRows.map(row => ({
                     rowId: row.id,
                     expectedVersion: row.reviewVersion,
                 })),
             }).unwrap();
 
-            toast.success(
-                `${result.data.updatedCount} transactions updated`
-            );
+            if (action === "APPROVE") {
+                toast.success(
+                    `${result.data.updatedCount} transactions approved. ` +
+                    `${skippedCount} skipped.`
+                );
+            } else {
+                toast.success(
+                    `${result.data.updatedCount} transactions updated`
+                );
+            }
 
             setSelected([]);
+
         } catch (error) {
             toast.error(errorMessage(error));
         }
@@ -274,21 +424,35 @@ export function TransactionReviewCentre({
 
     return (
         <div className="space-y-5">
-            <div>
-                <h2 className="text-xl font-semibold">
-                    Transaction Review Centre
-                </h2>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 className="text-xl font-semibold">
+                        {completed ? "Reviewed statement transactions" : "Transaction Review Centre"}
+                    </h2>
 
-                <p className="text-sm text-muted-foreground">
-                    Verify transaction classifications before importing.
-                </p>
+                    <p className="text-sm text-muted-foreground">
+                        {completed
+                            ? "This import is complete. The reviewed rows are read-only."
+                            : "Verify transaction classifications before importing."}
+                    </p>
+                </div>
+
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || confirmOpen}
+                    onClick={() => void query.refetch()}
+                >
+                    <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} />
+                    Refresh reviews
+                </Button>
             </div>
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
                     ["Total rows", summary.totalRows],
                     ["Pending", summary.pending],
-                    ["Approved", summary.approved],
+                    [completed ? "Imported" : "Approved", completed ? summary.imported : summary.approved],
                     ["Excluded", summary.excluded],
                 ].map(([label, value]) => (
                     <Card
@@ -337,6 +501,7 @@ export function TransactionReviewCentre({
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <Input
                     placeholder="Search merchant or narration"
+                    disabled={confirming || confirmOpen || parentBusy}
                     value={search}
                     onChange={event => {
                         setSearch(event.target.value);
@@ -346,6 +511,7 @@ export function TransactionReviewCentre({
 
                 <select
                     aria-label="Review status"
+                    disabled={confirming || confirmOpen || parentBusy}
                     className={selectClass}
                     value={status ?? ""}
                     onChange={event => {
@@ -370,6 +536,7 @@ export function TransactionReviewCentre({
 
                 <select
                     aria-label="Transaction nature"
+                    disabled={confirming || confirmOpen || parentBusy}
                     className={selectClass}
                     value={nature ?? ""}
                     onChange={event => {
@@ -393,6 +560,7 @@ export function TransactionReviewCentre({
 
                 <select
                     aria-label="Duplicate status"
+                    disabled={confirming || confirmOpen || parentBusy}
                     className={selectClass}
                     value={duplicate ?? ""}
                     onChange={event => {
@@ -416,65 +584,75 @@ export function TransactionReviewCentre({
                 </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-sm">
-                    <input
-                        type="checkbox"
-                        disabled={busy || !editable}
-                        checked={
-                            selectableRows.length > 0 &&
-                            selectableRows.every(row =>
-                                selected.includes(row.id)
-                            )
+            {editable && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            disabled={busy || !editable}
+                            checked={
+                                selectableRows.length > 0 &&
+                                selectableRows.every(row =>
+                                    selected.includes(row.id)
+                                )
+                            }
+                            onChange={event =>
+                                setSelected(
+                                    event.target.checked
+                                        ? selectableRows.map(row => row.id)
+                                        : []
+                                )
+                            }
+                        />
+
+                        Select page
+                    </label>
+
+                    <span className="text-sm text-muted-foreground">
+                        {selected.length} selected
+                    </span>
+
+                    <Button
+                        size="sm"
+                        disabled={
+                            busy ||
+                            !editable ||
+                            query.isError ||
+                            query.isFetching ||
+                            editing !== null ||
+                            confirmOpen ||
+                            readyCount === 0
                         }
-                        onChange={event =>
-                            setSelected(
-                                event.target.checked
-                                    ? selectableRows.map(row => row.id)
-                                    : []
-                            )
+                        onClick={() => performBulk("APPROVE")}
+                    >
+                        {selected.length > 0
+                            ? `Approve selected ready (${readyCount})`
+                            : `Approve page ready (${readyCount})`}
+                    </Button>
+
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                            busy || !editable || !selected.length
                         }
-                    />
+                        onClick={() => performBulk("EXCLUDE")}
+                    >
+                        Exclude selected
+                    </Button>
 
-                    Select page
-                </label>
-
-                <span className="text-sm text-muted-foreground">
-                    {selected.length} selected
-                </span>
-
-                <Button
-                    size="sm"
-                    disabled={
-                        busy || !editable || !selected.length
-                    }
-                    onClick={() => performBulk("APPROVE")}
-                >
-                    Approve selected
-                </Button>
-
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                        busy || !editable || !selected.length
-                    }
-                    onClick={() => performBulk("EXCLUDE")}
-                >
-                    Exclude selected
-                </Button>
-
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                        busy || !editable || !selected.length
-                    }
-                    onClick={() => performBulk("RESET")}
-                >
-                    Reset selected
-                </Button>
-            </div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                            busy || !editable || !selected.length
+                        }
+                        onClick={() => performBulk("RESET")}
+                    >
+                        Reset selected
+                    </Button>
+                </div>
+            )}
 
             {rows.length === 0 && (
                 <Card className="p-8 text-center">
@@ -489,7 +667,7 @@ export function TransactionReviewCentre({
                     row.duplicateMatch !== "EXACT";
 
                 const isEditing =
-                    editing?.row.id === row.id;
+                    rowEditable && editing?.row.id === row.id;
 
                 const category = categories.find(
                     item =>
@@ -502,13 +680,15 @@ export function TransactionReviewCentre({
                         className="space-y-3 p-4"
                     >
                         <div className="flex items-start gap-3">
-                            <input
-                                type="checkbox"
-                                aria-label={`Select row ${row.rowNumber}`}
-                                disabled={busy || !rowEditable}
-                                checked={selected.includes(row.id)}
-                                onChange={() => toggleRow(row.id)}
-                            />
+                            {editable && (
+                                <input
+                                    type="checkbox"
+                                    aria-label={`Select row ${row.rowNumber}`}
+                                    disabled={busy || !rowEditable}
+                                    checked={selected.includes(row.id)}
+                                    onChange={() => toggleRow(row.id)}
+                                />
+                            )}
 
                             <div className="min-w-0 flex-1">
                                 <p className="font-medium">
@@ -567,7 +747,7 @@ export function TransactionReviewCentre({
                         )}
 
                         {isEditing && editing ? (
-                            <div className="space-y-3 border-t pt-3">
+                            <fieldset disabled={busy || confirmOpen} className="space-y-3 border-t pt-3">
                                 <label className="block text-sm">
                                     Merchant
 
@@ -752,7 +932,7 @@ export function TransactionReviewCentre({
                                         Save and approve
                                     </Button>
                                 </div>
-                            </div>
+                            </fieldset>
                         ) : rowEditable && (
                             <div className="flex flex-wrap justify-end gap-2">
                                 <Button
@@ -824,7 +1004,7 @@ export function TransactionReviewCentre({
             <div className="flex items-center justify-between">
                 <Button
                     variant="outline"
-                    disabled={page <= 1 || busy}
+                    disabled={page <= 1 || busy || confirmOpen}
                     onClick={() => {
                         setPage(previous => previous - 1);
                         setSelected([]);
@@ -843,6 +1023,7 @@ export function TransactionReviewCentre({
                     variant="outline"
                     disabled={
                         busy ||
+                        confirmOpen ||
                         page >= data.pagination.totalPages
                     }
                     onClick={() => {
@@ -855,23 +1036,52 @@ export function TransactionReviewCentre({
                 </Button>
             </div>
 
-            <Card className="space-y-3 p-4">
-                <p className="font-medium">
-                    {summary.reviewComplete
-                        ? "Review complete"
-                        : `${summary.pending} transactions remaining`}
-                </p>
+            {editable && (
+                <>
+                    <Card className="space-y-3 p-4">
+                        <p className="font-medium">
+                            {summary.reviewComplete
+                                ? "Review complete"
+                                : `${summary.pending} transactions remaining`}
+                        </p>
 
-                <p className="text-sm text-muted-foreground">
-                    {summary.readyForConfirmation
-                        ? "Your reviewed transactions are ready for the next import stage."
-                        : "Complete the required reviews before importing."}
-                </p>
+                        <p className="text-sm text-muted-foreground">
+                            {editing
+                                ? "Save or cancel your current edit before confirming."
+                                : summary.readyForConfirmation
+                                    ? "Your reviewed transactions are ready for confirmation."
+                                    : summary.reviewComplete
+                                        ? "There are no approved or excluded rows to finalize."
+                                        : "Complete the required reviews and resolve possible duplicates before importing."}
+                        </p>
 
-                <Button disabled className="w-full">
-                    Confirm import — coming in next milestone
-                </Button>
-            </Card>
+                        <Button
+                            disabled={!canConfirm}
+                            className="w-full"
+                            onClick={() => setConfirmOpen(true)}
+                        >
+                            {confirming && <Loader2 className="size-4 animate-spin" />}
+                            {confirming
+                                ? "Finalizing import..."
+                                : summary.approved === 0
+                                    ? "Finalize statement"
+                                    : `Import ${summary.approved} transactions`}
+                        </Button>
+                    </Card>
+
+                    <ConfirmationDialog
+                        open={confirmOpen}
+                        onOpenChange={open => {
+                            if (!busy) setConfirmOpen(open);
+                        }}
+                        title="Confirm bank statement import?"
+                        description={`Up to ${summary.approved} approved transactions will be added to your financial records. ${summary.excluded} excluded, ${summary.exactDuplicates} exact duplicate and ${summary.rejected} rejected rows will be skipped. Final duplicate checks may reduce the imported count. This action cannot be undone as a single batch.`}
+                        confirmLabel={summary.approved === 0 ? "Finalize statement" : "Confirm import"}
+                        isLoading={busy}
+                        onConfirm={handleConfirmStatement}
+                    />
+                </>
+            )}
         </div>
     );
 }
