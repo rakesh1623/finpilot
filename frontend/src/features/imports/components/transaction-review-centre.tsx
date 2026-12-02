@@ -522,7 +522,7 @@ export function TransactionReviewCentre({
                                     {row.date ?? "Unknown date"}
                                 </p>
 
-                                <p className="mt-1 break-words text-sm text-muted-foreground">
+                                <p className="mt-1 wrap-break-word text-sm text-muted-foreground">
                                     {row.originalNarration}
                                 </p>
 

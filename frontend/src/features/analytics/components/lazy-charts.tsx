@@ -13,7 +13,7 @@ function ChartLoading() {
         >
             <Skeleton className="mb-3 h-5 w-40" />
             <Skeleton className="mb-6 h-4 w-56 max-w-full" />
-            <Skeleton className="h-[280px] w-full" />
+            <Skeleton className="h-70 w-full" />
         </div>
     );
 }
