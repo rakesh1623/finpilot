@@ -85,8 +85,22 @@ export interface ImportSummary {
     excluded?: number;
 }
 
+export interface ImportHistorySummary {
+    approved: number;
+    pending: number;
+    imported: number;
+    excluded: number;
+    duplicates: number;
+    rejected: number;
+    progressPercentage: number | null;
+}
+
+export interface ImportHistoryItem extends ImportBatch {
+    historySummary: ImportHistorySummary;
+}
+
 export interface ImportHistoryResponse {
-    imports: ImportBatch[];
+    imports: ImportHistoryItem[];
     pagination: Pagination;
 }
 
@@ -209,11 +223,7 @@ export interface TransactionReviewRow {
     id: string;
     rowNumber: number;
 
-    status:
-    | "PENDING"
-    | "DUPLICATE"
-    | "REJECTED"
-    | "IMPORTED";
+    status: ImportRowStatus;
 
     reviewStatus: ImportReviewStatus;
 
@@ -275,7 +285,7 @@ export interface ReviewFilters {
 export interface ReviewListResponse {
     batch: {
         id: string;
-        status: string;
+        status: ImportBatchStatus;
         sourceBank: string | null;
         sourceAccountLast4: string | null;
     };

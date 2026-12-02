@@ -243,6 +243,10 @@ export function ImportRowsTable({
                                         <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
                                             Review required
                                         </span>
+                                    ) : row.status === "EXCLUDED" ? (
+                                        <span className="inline-flex whitespace-nowrap rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                            Excluded
+                                        </span>
                                     ) : (
                                         <ImportStatusBadge status={row.status} />
                                     )}
@@ -262,7 +266,9 @@ export function ImportRowsTable({
                                                     ? "Matching transaction detected"
                                                     : row.status === "IMPORTED"
                                                         ? "Successfully imported"
-                                                        : "—"
+                                                        : row.status === "EXCLUDED"
+                                                            ? "Excluded by user during review"
+                                                            : "—"
                                             )}
                                     </p>
 
@@ -287,7 +293,7 @@ export function ImportRowsTable({
                                         </p>
                                     )}
 
-                                    {row.duplicateMatch === "POSSIBLE" && (
+                                    {row.status === "PENDING" && row.duplicateMatch === "POSSIBLE" && (
                                         <p className="whitespace-normal text-xs text-amber-700 dark:text-amber-400 wrap-anywhere">
                                             Possible duplicate or unverified source identity
                                         </p>

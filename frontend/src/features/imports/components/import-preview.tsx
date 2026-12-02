@@ -2,7 +2,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -119,6 +119,9 @@ export function ImportPreview({
     const [finalizing, setFinalizing] =
         useState(false);
 
+    // Prevent duplicate actions before React renders the loading state.
+    const operationRef = useRef(false);
+
     const query = useGetImportPreviewQuery(
         {
             id,
@@ -161,9 +164,6 @@ export function ImportPreview({
 
     const summary = data?.summary;
 
-    console.log("Import preview response:", data);
-    console.log("Import summary:", summary);
-
     const pagination = data?.pagination;
 
     const busy =
@@ -183,35 +183,47 @@ export function ImportPreview({
         Boolean(summary && summary.readyToImport > 0) &&
         statementReviewRequired === false;
 
-    async function handleConfirm() {
-        if (!canConfirm || busy) return;
+    async function handleConfirm(bankReviewReady = false): Promise<void> {
+        const allowed = isBankStatement
+            ? batch?.status === "REVIEW" && bankReviewReady
+            : canConfirm;
 
+        if (
+            !allowed ||
+            busy ||
+            operationRef.current ||
+            query.isFetching ||
+            query.isError
+        ) return;
+
+        operationRef.current = true;
         setFinalizing(true);
 
         try {
-            await confirmImport(id).unwrap();
+            const result = await confirmImport(id).unwrap();
 
             setConfirmOpen(false);
-
             setStatus("ALL");
             setPage(1);
 
             toast.success(
-                "Import confirmed successfully"
+                result.data.alreadyCompleted
+                    ? "Import already completed"
+                    : result.data.importedRows === 0
+                        ? "Import finalized. No new transactions were created."
+                        : `${result.data.importedRows} transactions imported successfully`
             );
         } catch (error) {
-            toast.error(
-                getApiErrorMessage(error)
-            );
+            toast.error(getApiErrorMessage(error));
         } finally {
-            // Reconcile server state, including
-            // uncertain network failures.
+            // Refresh even if the request failed: the server may have committed.
             try {
                 await query.refetch().unwrap();
             } catch {
-                // Query error state handles retry.
+                // The query error state offers a retry.
             }
 
+            operationRef.current = false;
             setFinalizing(false);
         }
     }
@@ -219,11 +231,15 @@ export function ImportPreview({
     async function handleCancel() {
         if (
             busy ||
+            operationRef.current ||
+            query.isFetching ||
+            query.isError ||
             batch?.status !== "REVIEW"
         ) {
             return;
         }
 
+        operationRef.current = true;
         try {
             await cancelImport(id).unwrap();
 
@@ -236,6 +252,13 @@ export function ImportPreview({
             toast.error(
                 getApiErrorMessage(error)
             );
+            try {
+                await query.refetch().unwrap();
+            } catch {
+                // The query error state offers a retry.
+            }
+        } finally {
+            operationRef.current = false;
         }
     }
 
@@ -303,7 +326,11 @@ export function ImportPreview({
                         ? "Import details"
                         : "Review import"
                 }
-                description="Inspect transaction rows before importing them."
+                description={
+                    batch.status === "COMPLETED"
+                        ? "View the final import results and transaction details."
+                        : "Inspect transaction rows before importing them."
+                }
                 actions={
                     <Button
                         variant="outline"
@@ -364,6 +391,7 @@ export function ImportPreview({
             <ImportSummary
                 batch={batch}
                 summary={summary}
+                reviewSummary={data.reviewSummary}
             />
 
             {batch.reconciliation && (
@@ -421,12 +449,13 @@ export function ImportPreview({
                     </AlertTitle>
 
                     <AlertDescription>
-                        {batch.importedRows} transactions
-                        were imported successfully.
-
-                        Your transaction list, budgets
-                        and financial analytics have
-                        been invalidated for refresh.
+                        {summary.imported === 0
+                            ? "Import finalized. No new transactions were created."
+                            : `${summary.imported} transactions imported successfully.`}
+                        {" "}{summary.excluded ?? batch.excludedRows ?? 0} excluded ·{" "}
+                        {summary.duplicates} duplicates ·{" "}
+                        {summary.rejected} rejected.
+                        {" "}Imported transactions are available in your financial records.
                     </AlertDescription>
                 </Alert>
             )}
@@ -507,6 +536,9 @@ export function ImportPreview({
                         key={batch.id}
                         batchId={batch.id}
                         categories={categories}
+                        batchStatus={batch.status}
+                        parentBusy={busy || query.isFetching || query.isError}
+                        onConfirmStatement={() => handleConfirm(true)}
                     />
                 )
             ) : (
@@ -560,6 +592,10 @@ export function ImportPreview({
 
                                         <SelectItem value="IMPORTED">
                                             Imported
+                                        </SelectItem>
+
+                                        <SelectItem value="EXCLUDED">
+                                            Excluded
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>
@@ -725,7 +761,7 @@ export function ImportPreview({
                 </div>
             )}
 
-            {!isBankStatement && (
+            {!isBankStatement && batch.status === "REVIEW" && (
                 <ConfirmationDialog
                     open={confirmOpen}
                     onOpenChange={(open) => {
@@ -737,12 +773,12 @@ export function ImportPreview({
                     description={`Up to ${summary.readyToImport} transactions will be added to your account. ${summary.duplicates} duplicate and ${summary.rejected} rejected rows will be skipped. This action cannot be undone as a single batch.`}
                     confirmLabel="Confirm import"
                     isLoading={busy}
-                    onConfirm={handleConfirm}
+                    onConfirm={() => handleConfirm()}
                 />
             )}
 
             <ConfirmationDialog
-                open={cancelOpen}
+                open={cancelOpen && batch.status === "REVIEW"}
                 onOpenChange={(open) => {
                     if (!busy) {
                         setCancelOpen(open);

@@ -738,36 +738,182 @@ export async function listImports(
     page: number,
     limit: number
 ) {
-    const where = { userId };
+    return prisma.$transaction(
+        async (tx) => {
+            const where = { userId };
 
-    const [imports, total] =
-        await prisma.$transaction([
-            prisma.importBatch.findMany({
-                where,
-                skip: (page - 1) * limit,
-                take: limit,
+            const [imports, total] = await Promise.all([
+                tx.importBatch.findMany({
+                    where,
+                    skip: (page - 1) * limit,
+                    take: limit,
 
-                orderBy: [
-                    { createdAt: "desc" },
-                    { id: "desc" },
-                ],
-            }),
+                    orderBy: [
+                        { createdAt: "desc" },
+                        { id: "desc" },
+                    ],
+                }),
 
-            prisma.importBatch.count({ where }),
-        ]);
+                tx.importBatch.count({ where }),
+            ]);
 
-    return {
-        imports,
+            const batchIds = imports.map(
+                batch => batch.id
+            );
 
-        pagination: {
-            page,
-            limit,
-            total,
-            totalPages: Math.ceil(total / limit),
+            // Aggregate row counts for all batches
+            // displayed on the current history page.
+            const counts = batchIds.length
+                ? await tx.transactionImport.groupBy({
+                    by: [
+                        "importBatchId",
+                        "status",
+                        "reviewStatus",
+                    ],
+
+                    where: {
+                        importBatchId: {
+                            in: batchIds,
+                        },
+
+                        importBatch: {
+                            userId,
+                        },
+                    },
+
+                    _count: {
+                        _all: true,
+                    },
+                })
+                : [];
+
+            const enrichedImports = imports.map(batch => {
+                const rows = counts.filter(
+                    row => row.importBatchId === batch.id
+                );
+
+                function countStatus(status: RowStatus) {
+                    return rows
+                        .filter(row => row.status === status)
+                        .reduce(
+                            (sum, row) =>
+                                sum + row._count._all,
+                            0
+                        );
+                }
+
+                function countReviewStatus(
+                    reviewStatus: "APPROVED" | "EXCLUDED"
+                ) {
+                    return rows
+                        .filter(
+                            row =>
+                                row.status === "PENDING" &&
+                                row.reviewStatus === reviewStatus
+                        )
+                        .reduce(
+                            (sum, row) =>
+                                sum + row._count._all,
+                            0
+                        );
+                }
+
+                const isBankStatement =
+                    batch.sourceFormat === "BANK_STATEMENT";
+
+                const approved = isBankStatement
+                    ? countReviewStatus("APPROVED")
+                    : 0;
+
+                const excludedInReview = isBankStatement
+                    ? countReviewStatus("EXCLUDED")
+                    : 0;
+
+                const pending = Math.max(
+                    0,
+                    countStatus("PENDING") -
+                    approved -
+                    excludedInReview
+                );
+
+                const imported =
+                    countStatus("IMPORTED");
+
+                const excluded =
+                    countStatus("EXCLUDED") +
+                    excludedInReview;
+
+                const duplicates =
+                    countStatus("DUPLICATE");
+
+                const rejected =
+                    countStatus("REJECTED");
+
+                const reviewableRows =
+                    pending +
+                    approved +
+                    excluded +
+                    imported;
+
+                const reviewedRows =
+                    approved +
+                    excluded +
+                    imported;
+
+                const progressPercentage =
+                    reviewableRows === 0
+                        ? 100
+                        : Number(
+                            (
+                                reviewedRows /
+                                reviewableRows *
+                                100
+                            ).toFixed(2)
+                        );
+
+                return {
+                    ...batch,
+
+                    historySummary: {
+                        approved,
+                        pending,
+                        imported,
+                        excluded,
+                        duplicates,
+                        rejected,
+
+                        progressPercentage:
+                            isBankStatement
+                                ? progressPercentage
+                                : null,
+                    },
+                };
+            });
+
+            return {
+                imports: enrichedImports,
+
+                pagination: {
+                    page,
+                    limit,
+                    total,
+
+                    totalPages: Math.ceil(
+                        total / limit
+                    ),
+                },
+            };
         },
-    };
-}
 
+        {
+            isolationLevel:
+                Prisma.TransactionIsolationLevel.RepeatableRead,
+
+            maxWait: 10000,
+            timeout: 15000,
+        }
+    );
+}
 export async function confirmImport(
     userId: string,
     batchId: string

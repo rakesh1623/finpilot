@@ -5,6 +5,7 @@ import {
     Copy,
     CircleX,
     Database,
+    Ban,
 } from "lucide-react";
 
 import {
@@ -17,17 +18,24 @@ import { cn } from "@/lib/utils";
 import type {
     ImportBatch,
     ImportSummary as ImportSummaryData,
+    ImportReviewSummary,
 } from "../import.types";
 
 interface ImportSummaryProps {
     batch: ImportBatch;
     summary: ImportSummaryData;
+    reviewSummary?: ImportReviewSummary;
 }
 
 export function ImportSummary({
     batch,
     summary,
+    reviewSummary,
 }: ImportSummaryProps) {
+    const completed = batch.status === "COMPLETED";
+    const reviewingStatement =
+        batch.status === "REVIEW" && batch.sourceFormat === "BANK_STATEMENT";
+
     const cards = [
         {
             label: "Total rows",
@@ -35,13 +43,19 @@ export function ImportSummary({
             icon: List,
             className: "",
         },
-        {
-            label: "Ready to import",
-            value: summary.readyToImport,
-            icon: CheckCircle2,
-            className:
-                "text-teal-600 dark:text-teal-400",
-        },
+        completed
+            ? {
+                label: "Excluded",
+                value: summary.excluded ?? batch.excludedRows ?? 0,
+                icon: Ban,
+                className: "text-muted-foreground",
+            }
+            : {
+                label: reviewingStatement ? "Approved" : "Ready to import",
+                value: summary.readyToImport,
+                icon: CheckCircle2,
+                className: "text-teal-600 dark:text-teal-400",
+            },
         {
             label: "Duplicates",
             value: summary.duplicates,
@@ -55,18 +69,31 @@ export function ImportSummary({
             icon: CircleX,
             className: "text-destructive",
         },
-        {
-            label: "Imported",
-            value: summary.imported,
-            icon: Database,
-            className:
-                "text-emerald-600 dark:text-emerald-400",
-        },
+        reviewingStatement
+            ? {
+                label: "Excluded in review",
+                value: reviewSummary?.excludedRows ?? 0,
+                icon: Ban,
+                className: "text-muted-foreground",
+            }
+            : {
+                label: "Imported",
+                value: summary.imported,
+                icon: Database,
+                className: "text-emerald-600 dark:text-emerald-400",
+            },
     ];
+
+    const completedOrder = ["Total rows", "Imported", "Excluded", "Duplicates", "Rejected"];
+    const displayCards = completed
+        ? [...cards].sort((a, b) =>
+            completedOrder.indexOf(a.label) - completedOrder.indexOf(b.label)
+        )
+        : cards;
 
     return (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {cards.map((item) => (
+            {displayCards.map((item) => (
                 <Card key={item.label}>
                     <CardContent className="space-y-3">
                         <div className="flex items-center justify-between gap-2">

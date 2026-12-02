@@ -51,7 +51,12 @@ export const importApi = baseApi.injectEndpoints({
                 params,
             }),
 
-            providesTags: ["Import"],
+            providesTags: [
+                {
+                    type: "Import",
+                    id: "LIST",
+                },
+            ],
         }),
 
         getImportPreview: builder.query<
@@ -140,6 +145,10 @@ export const importApi = baseApi.injectEndpoints({
                     type: "Import",
                     id: args.batchId,
                 },
+                {
+                    type: "Import",
+                    id: "LIST",
+                },
             ],
         }),
 
@@ -161,6 +170,10 @@ export const importApi = baseApi.injectEndpoints({
                 {
                     type: "Import",
                     id: args.batchId,
+                },
+                {
+                    type: "Import",
+                    id: "LIST",
                 },
             ],
         }),

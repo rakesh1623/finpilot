@@ -64,6 +64,12 @@ const STATUS_CONFIG: Record<
         className:
             "border-destructive/30 bg-destructive/10 text-destructive",
     },
+
+    EXCLUDED: {
+        label: "Excluded",
+        className:
+            "border-muted-foreground/20 bg-muted text-muted-foreground",
+    },
 };
 
 export function ImportStatusBadge({

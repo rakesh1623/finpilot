@@ -92,8 +92,8 @@ export function ImportHistory() {
                         </CardTitle>
 
                         <CardDescription>
-                            Review and manage your
-                            previous transaction imports.
+                            Track review progress and manage your
+                            completed transaction imports.
                         </CardDescription>
                     </div>
 
@@ -143,7 +143,7 @@ export function ImportHistory() {
                     <EmptyState
                         icon={FileSpreadsheet}
                         title="No imports found"
-                        description="Upload a CSV or Excel file to get started."
+                        description="Upload a CSV, Excel or supported PDF statement to get started."
                     />
                 ) : (
                     <div className="overflow-x-auto">
@@ -158,17 +158,20 @@ export function ImportHistory() {
                                         Status
                                     </TableHead>
 
-                                    <TableHead>
-                                        Total rows
-                                    </TableHead>
+                                    <TableHead>Total rows</TableHead>
 
-                                    <TableHead>
-                                        Imported
-                                    </TableHead>
+                                    <TableHead>Approved</TableHead>
 
-                                    <TableHead>
-                                        Created
-                                    </TableHead>
+                                    <TableHead>Pending</TableHead>
+
+                                    <TableHead>Imported</TableHead>
+
+                                    <TableHead>Excluded</TableHead>
+                                    <TableHead>Duplicates</TableHead>
+                                    <TableHead>Rejected</TableHead>
+
+                                    <TableHead>Created</TableHead>
+                                    <TableHead>Completed</TableHead>
 
                                     <TableHead className="text-right">
                                         Action
@@ -190,23 +193,77 @@ export function ImportHistory() {
                                         </TableCell>
 
                                         <TableCell>
-                                            <ImportStatusBadge
-                                                status={batch.status}
-                                            />
+                                            <div className="space-y-2">
+                                                <ImportStatusBadge
+                                                    status={batch.status}
+                                                />
+
+                                                {batch.status === "REVIEW" &&
+                                                    batch.sourceFormat === "BANK_STATEMENT" &&
+                                                    batch.historySummary &&
+                                                    batch.historySummary.progressPercentage !== null && (
+                                                        <div className="min-w-28 space-y-1">
+                                                            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                                                <div
+                                                                    className="h-full rounded-full bg-emerald-500 transition-all"
+                                                                    style={{
+                                                                        width: `${batch.historySummary
+                                                                            .progressPercentage
+                                                                            }%`,
+                                                                    }}
+                                                                />
+                                                            </div>
+
+                                                            <p className="text-xs text-muted-foreground">
+                                                                {
+                                                                    batch.historySummary
+                                                                        .progressPercentage
+                                                                }% reviewed
+                                                            </p>
+                                                        </div>
+                                                    )}
+                                            </div>
                                         </TableCell>
 
                                         <TableCell>
                                             {batch.totalRows}
                                         </TableCell>
 
+                                        <TableCell className="font-medium text-emerald-600">
+                                            {batch.sourceFormat === "BANK_STATEMENT"
+                                                ? batch.historySummary?.approved ?? "—"
+                                                : "—"}
+                                        </TableCell>
+
+                                        <TableCell className="font-medium text-amber-600">
+                                            {batch.historySummary?.pending ?? "—"}
+                                        </TableCell>
+
+                                        <TableCell className="font-medium">
+                                            {batch.historySummary?.imported ??
+                                                batch.importedRows}
+                                        </TableCell>
+
                                         <TableCell>
-                                            {batch.importedRows}
+                                            {batch.historySummary?.excluded ?? "—"}
+                                        </TableCell>
+
+                                        <TableCell>
+                                            {batch.historySummary?.duplicates ?? "—"}
+                                        </TableCell>
+
+                                        <TableCell>
+                                            {batch.historySummary?.rejected ?? "—"}
                                         </TableCell>
 
                                         <TableCell className="whitespace-nowrap">
-                                            {formatDate(
-                                                batch.createdAt
-                                            )}
+                                            {formatDate(batch.createdAt)}
+                                        </TableCell>
+
+                                        <TableCell className="whitespace-nowrap">
+                                            {batch.completedAt
+                                                ? formatDate(batch.completedAt)
+                                                : "—"}
                                         </TableCell>
 
                                         <TableCell className="text-right">
