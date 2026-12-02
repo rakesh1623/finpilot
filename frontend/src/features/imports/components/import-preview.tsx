@@ -1,10 +1,13 @@
 
 "use client";
 
+import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-
+import {
+    TransactionReviewCentre,
+} from "./transaction-review-centre";
 import {
     ArrowLeft,
     ArrowRight,
@@ -86,7 +89,9 @@ import type {
 import {
     getApiErrorMessage,
 } from "@/lib/api-error";
-
+import {
+    StatementReconciliation,
+} from "./statement-reconciliation";
 type RowFilter =
     | "ALL"
     | ImportRowStatus;
@@ -166,9 +171,17 @@ export function ImportPreview({
         confirmState.isLoading ||
         cancelState.isLoading;
 
+    const statementReviewRequired =
+        data?.statementReviewRequired;
+
+    const isBankStatement =
+        batch?.sourceFormat === "BANK_STATEMENT";
+
     const canConfirm =
         batch?.status === "REVIEW" &&
-        Boolean(summary && summary.readyToImport > 0);
+        !isBankStatement &&
+        Boolean(summary && summary.readyToImport > 0) &&
+        statementReviewRequired === false;
 
     async function handleConfirm() {
         if (!canConfirm || busy) return;
@@ -353,7 +366,13 @@ export function ImportPreview({
                 summary={summary}
             />
 
-            {batch.status === "REVIEW" && (
+            {batch.reconciliation && (
+                <StatementReconciliation
+                    batch={batch}
+                />
+            )}
+
+            {batch.status === "REVIEW" && !isBankStatement && (
                 <Alert>
                     <Info className="size-4" />
 
@@ -375,6 +394,7 @@ export function ImportPreview({
             )}
 
             {batch.status === "REVIEW" &&
+                !isBankStatement &&
                 summary.readyToImport === 0 && (
                     <Alert>
                         <Info className="size-4" />
@@ -441,157 +461,213 @@ export function ImportPreview({
                 </Alert>
             )}
 
-            <Card>
-                <CardHeader>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="space-y-1">
-                            <CardTitle>
-                                Transaction preview
-                            </CardTitle>
+            {batch.status === "REVIEW" &&
+                (isBankStatement || statementReviewRequired) && (
+                    <Alert className="border-amber-500/30 bg-amber-500/5">
 
-                            <CardDescription>
-                                Inspect valid, duplicate
-                                and rejected rows.
-                            </CardDescription>
-                        </div>
+                        <AlertTriangle className="size-4 text-amber-500" />
 
-                        <div className="flex flex-wrap gap-2">
-                            <Select
-                                value={status}
-                                disabled={busy}
-                                onValueChange={(value) => {
-                                    setStatus(value as RowFilter);
-                                    setPage(1);
-                                }}
-                            >
-                                <SelectTrigger
-                                    aria-label="Filter import rows"
-                                    className="w-40"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
+                        <AlertTitle>
+                            Bank statement detected
+                        </AlertTitle>
 
-                                <SelectContent>
-                                    <SelectItem value="ALL">
-                                        All rows
-                                    </SelectItem>
+                        <AlertDescription>
+                            Your statement has been parsed successfully.
 
-                                    <SelectItem value="PENDING">
-                                        Ready
-                                    </SelectItem>
+                            Review the transactions using the
+                            Transaction Review Centre below.
 
-                                    <SelectItem value="DUPLICATE">
-                                        Duplicates
-                                    </SelectItem>
+                            You can edit merchants, categories,
+                            transaction natures and payment methods,
+                            approve transactions or exclude them.
 
-                                    <SelectItem value="REJECTED">
-                                        Rejected
-                                    </SelectItem>
+                            Your review progress is automatically saved.
+                            Financial records will not be updated
+                            until the import is confirmed.
+                        </AlertDescription>
 
-                                    <SelectItem value="IMPORTED">
-                                        Imported
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
+                    </Alert>
+                )}
 
-                            <Select
-                                value={String(limit)}
-                                disabled={busy}
-                                onValueChange={(value) => {
-                                    setLimit(Number(value));
-                                    setPage(1);
-                                }}
-                            >
-                                <SelectTrigger
-                                    aria-label="Rows per page"
-                                    className="w-28"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    {[10, 20, 50].map((size) => (
-                                        <SelectItem
-                                            key={size}
-                                            value={String(size)}
-                                        >
-                                            {size} rows
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-                </CardHeader>
-
-                <CardContent className="space-y-4">
-                    <ImportRowsTable
-                        rows={data.rows}
-                        categoryNames={categoryNames}
+            {isBankStatement ? (
+                categoriesQuery.isError ? (
+                    <SectionError
+                        title="Unable to load categories"
+                        message={getApiErrorMessage(
+                            categoriesQuery.error
+                        )}
+                        onRetry={() =>
+                            void categoriesQuery.refetch()
+                        }
                     />
+                ) : categoriesQuery.isLoading ? (
+                    <Skeleton className="h-96" />
+                ) : (
+                    <TransactionReviewCentre
+                        key={batch.id}
+                        batchId={batch.id}
+                        categories={categories}
+                    />
+                )
+            ) : (
 
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <p className="text-sm text-muted-foreground">
-                            {pagination.total} matching rows
-                            · Page {page} of{" "}
-                            {Math.max(
-                                1,
-                                pagination.totalPages
-                            )}
-                        </p>
+                <Card>
+                    <CardHeader>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-1">
+                                <CardTitle>
+                                    Transaction preview
+                                </CardTitle>
 
-                        <div className="flex gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={
-                                    busy ||
-                                    query.isFetching ||
-                                    page <= 1
-                                }
-                                onClick={() =>
-                                    setPage((value) => value - 1)
-                                }
-                            >
-                                <ChevronLeft className="size-4" />
-                                Previous
-                            </Button>
+                                <CardDescription>
+                                    Inspect valid, duplicate
+                                    and rejected rows.
+                                </CardDescription>
+                            </div>
 
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={
-                                    busy ||
-                                    query.isFetching ||
-                                    page >=
-                                    pagination.totalPages
-                                }
-                                onClick={() =>
-                                    setPage((value) => value + 1)
-                                }
-                            >
-                                Next
-                                <ChevronRight className="size-4" />
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                                <Select
+                                    value={status}
+                                    disabled={busy}
+                                    onValueChange={(value) => {
+                                        setStatus(value as RowFilter);
+                                        setPage(1);
+                                    }}
+                                >
+                                    <SelectTrigger
+                                        aria-label="Filter import rows"
+                                        className="w-40"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+
+                                    <SelectContent>
+                                        <SelectItem value="ALL">
+                                            All rows
+                                        </SelectItem>
+
+                                        <SelectItem value="PENDING">
+                                            Ready
+                                        </SelectItem>
+
+                                        <SelectItem value="DUPLICATE">
+                                            Duplicates
+                                        </SelectItem>
+
+                                        <SelectItem value="REJECTED">
+                                            Rejected
+                                        </SelectItem>
+
+                                        <SelectItem value="IMPORTED">
+                                            Imported
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+
+                                <Select
+                                    value={String(limit)}
+                                    disabled={busy}
+                                    onValueChange={(value) => {
+                                        setLimit(Number(value));
+                                        setPage(1);
+                                    }}
+                                >
+                                    <SelectTrigger
+                                        aria-label="Rows per page"
+                                        className="w-28"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+
+                                    <SelectContent>
+                                        {[10, 20, 50].map((size) => (
+                                            <SelectItem
+                                                key={size}
+                                                value={String(size)}
+                                            >
+                                                {size} rows
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
+                    </CardHeader>
+
+                    <CardContent className="space-y-4">
+                        <ImportRowsTable
+                            rows={data.rows}
+                            categoryNames={categoryNames}
+                        />
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-sm text-muted-foreground">
+                                {pagination.total} matching rows
+                                · Page {page} of{" "}
+                                {Math.max(
+                                    1,
+                                    pagination.totalPages
+                                )}
+                            </p>
+
+                            <div className="flex gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={
+                                        busy ||
+                                        query.isFetching ||
+                                        page <= 1
+                                    }
+                                    onClick={() =>
+                                        setPage((value) => value - 1)
+                                    }
+                                >
+                                    <ChevronLeft className="size-4" />
+                                    Previous
+                                </Button>
+
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={
+                                        busy ||
+                                        query.isFetching ||
+                                        page >=
+                                        pagination.totalPages
+                                    }
+                                    onClick={() =>
+                                        setPage((value) => value + 1)
+                                    }
+                                >
+                                    Next
+                                    <ChevronRight className="size-4" />
+                                </Button>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
 
             {batch.status === "REVIEW" && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+
                     <div>
                         <p className="font-medium">
-                            Ready to finalize?
+                            {isBankStatement
+                                ? "Manage statement import"
+                                : "Ready to finalize?"}
                         </p>
 
                         <p className="text-sm text-muted-foreground">
-                            Only eligible rows will
-                            become transactions.
+                            {isBankStatement
+                                ? "Your review progress is saved automatically."
+                                : "Only eligible rows will become transactions."}
                         </p>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+
                         <Button
                             variant="outline"
                             disabled={
@@ -607,24 +683,28 @@ export function ImportPreview({
                             Cancel import
                         </Button>
 
-                        <Button
-                            disabled={
-                                !canConfirm ||
-                                busy ||
-                                query.isFetching ||
-                                query.isError
-                            }
-                            onClick={() =>
-                                setConfirmOpen(true)
-                            }
-                        >
-                            {busy && (
-                                <Loader2 className="size-4 animate-spin" />
-                            )}
+                        {!isBankStatement && (
+                            <Button
+                                disabled={
+                                    !canConfirm ||
+                                    busy ||
+                                    query.isFetching ||
+                                    query.isError
+                                }
+                                onClick={() =>
+                                    setConfirmOpen(true)
+                                }
+                            >
+                                {busy && (
+                                    <Loader2 className="size-4 animate-spin" />
+                                )}
 
-                            Import {summary.readyToImport} transactions
-                        </Button>
+                                Import {summary.readyToImport} transactions
+                            </Button>
+                        )}
+
                     </div>
+
                 </div>
             )}
 
@@ -645,19 +725,21 @@ export function ImportPreview({
                 </div>
             )}
 
-            <ConfirmationDialog
-                open={confirmOpen}
-                onOpenChange={(open) => {
-                    if (!busy) {
-                        setConfirmOpen(open);
-                    }
-                }}
-                title="Confirm transaction import?"
-                description={`Up to ${summary.readyToImport} transactions will be added to your account. ${summary.duplicates} duplicate and ${summary.rejected} rejected rows will be skipped. This action cannot be undone as a single batch.`}
-                confirmLabel="Confirm import"
-                isLoading={busy}
-                onConfirm={handleConfirm}
-            />
+            {!isBankStatement && (
+                <ConfirmationDialog
+                    open={confirmOpen}
+                    onOpenChange={(open) => {
+                        if (!busy) {
+                            setConfirmOpen(open);
+                        }
+                    }}
+                    title="Confirm transaction import?"
+                    description={`Up to ${summary.readyToImport} transactions will be added to your account. ${summary.duplicates} duplicate and ${summary.rejected} rejected rows will be skipped. This action cannot be undone as a single batch.`}
+                    confirmLabel="Confirm import"
+                    isLoading={busy}
+                    onConfirm={handleConfirm}
+                />
+            )}
 
             <ConfirmationDialog
                 open={cancelOpen}

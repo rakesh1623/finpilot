@@ -6,6 +6,9 @@ import {
 
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import {
+    REGULAR_EXPENSE_SCOPE,
+} from "../analytics/financial-scope.js";
 
 type CreateBudgetInput = {
     categoryId: string;
@@ -33,7 +36,7 @@ async function validateExpenseCategory(
     const category = await prisma.category.findFirst({
         where: {
             id: categoryId,
-            type: "EXPENSE",
+            ...REGULAR_EXPENSE_SCOPE,
             OR: [{ userId }, { userId: null }],
         },
         select: { id: true },
@@ -57,7 +60,10 @@ async function calculateBudgetUsage(
         where: {
             userId,
             categoryId: budget.categoryId,
-            type: "EXPENSE",
+
+            ...REGULAR_EXPENSE_SCOPE,
+
+            currency: "INR",
             transactionDate: {
                 gte: start,
                 lt: end,

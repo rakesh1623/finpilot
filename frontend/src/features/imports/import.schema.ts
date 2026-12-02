@@ -6,7 +6,9 @@ export const MAX_IMPORT_FILE_SIZE =
 
 export const ALLOWED_IMPORT_EXTENSIONS = [
     "csv",
+    "xls",
     "xlsx",
+    "pdf",
 ];
 
 export const importFileSchema = z
@@ -36,7 +38,7 @@ export const importFileSchema = z
                 extension ?? ""
             );
         },
-        "Only CSV and XLSX files are supported"
+        "Only CSV, XLS, XLSX and PDF files are supported"
     );
 
 export const importUploadSchema = z.object({

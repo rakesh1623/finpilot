@@ -1,9 +1,12 @@
 
 import { Prisma } from "../../../generated/prisma/index.js";
 import { prisma } from "../../lib/prisma.js";
-
 import {
-    getOverview,
+    REGULAR_FINANCIAL_SCOPE,
+    REGULAR_EXPENSE_SCOPE,
+    REGULAR_INCOME_SCOPE,
+} from "../analytics/financial-scope.js";
+import {
     getCategoryBreakdown,
     getMonthlyTrends,
     getBudgetAnalytics,
@@ -203,6 +206,7 @@ export async function getSpendingTrends(
 }
 
 
+
 export async function searchFinancialTransactions(
     userId: string,
     input: {
@@ -213,6 +217,37 @@ export async function searchFinancialTransactions(
         limit: number;
     }
 ) {
+    const search = input.search.trim();
+
+    const normalizedSearch = search
+        .toUpperCase()
+        .replace(/[\s-]+/g, "_");
+
+    const natureAliases = {
+        REGULAR: "REGULAR",
+        TRANSFER: "TRANSFER",
+        TRANSFERS: "TRANSFER",
+        INVESTMENT: "INVESTMENT",
+        INVESTMENTS: "INVESTMENT",
+        REFUND: "REFUND",
+        REFUNDS: "REFUND",
+        DEBT_REPAYMENT: "DEBT_REPAYMENT",
+        DEBT_REPAYMENTS: "DEBT_REPAYMENT",
+        LOAN_PROCEEDS: "LOAN_PROCEEDS",
+        CASH_WITHDRAWAL: "CASH_WITHDRAWAL",
+        CASH_WITHDRAWALS: "CASH_WITHDRAWAL",
+        UNKNOWN: "UNKNOWN",
+    } as const;
+
+    const matchedNature = Object.prototype.hasOwnProperty.call(
+        natureAliases,
+        normalizedSearch
+    )
+        ? natureAliases[
+        normalizedSearch as keyof typeof natureAliases
+        ]
+        : undefined;
+
     const where: Prisma.TransactionWhereInput = {
         userId,
         currency: CURRENCY,
@@ -229,30 +264,36 @@ export async function searchFinancialTransactions(
             ),
         }),
 
-        OR: [
-            {
-                description: {
-                    contains: input.search,
-                    mode: "insensitive",
-                },
-            },
-            {
-                merchant: {
-                    contains: input.search,
-                    mode: "insensitive",
-                },
-            },
-            {
-                category: {
-                    is: {
-                        name: {
-                            contains: input.search,
+        ...(matchedNature
+            ? {
+                nature: matchedNature,
+            }
+            : {
+                OR: [
+                    {
+                        description: {
+                            contains: search,
                             mode: "insensitive",
                         },
                     },
-                },
-            },
-        ],
+                    {
+                        merchant: {
+                            contains: search,
+                            mode: "insensitive",
+                        },
+                    },
+                    {
+                        category: {
+                            is: {
+                                name: {
+                                    contains: search,
+                                    mode: "insensitive",
+                                },
+                            },
+                        },
+                    },
+                ],
+            }),
     };
 
     const [transactions, summary] =
@@ -270,6 +311,11 @@ export async function searchFinancialTransactions(
                     description: true,
                     merchant: true,
                     type: true,
+
+                    // NEW
+                    nature: true,
+                    paymentMethod: true,
+
                     transactionDate: true,
                     category: {
                         select: { name: true },
@@ -278,20 +324,43 @@ export async function searchFinancialTransactions(
             }),
 
             prisma.transaction.groupBy({
-                by: ["type"],
+                by: ["type", "nature"],
                 where,
                 _sum: { amount: true },
                 _count: { _all: true },
             }),
         ]);
 
-    const income = summary.find(
-        (item) => item.type === "INCOME"
-    );
+    let totalInflow = new Prisma.Decimal(0);
+    let totalOutflow = new Prisma.Decimal(0);
 
-    const expenses = summary.find(
-        (item) => item.type === "EXPENSE"
-    );
+    let regularIncome = new Prisma.Decimal(0);
+    let regularExpenses = new Prisma.Decimal(0);
+
+    const natureBreakdown = summary.map((item) => {
+        const amount = item._sum.amount ?? ZERO;
+
+        if (item.type === "INCOME") {
+            totalInflow = totalInflow.plus(amount);
+
+            if (item.nature === "REGULAR") {
+                regularIncome = regularIncome.plus(amount);
+            }
+        } else {
+            totalOutflow = totalOutflow.plus(amount);
+
+            if (item.nature === "REGULAR") {
+                regularExpenses = regularExpenses.plus(amount);
+            }
+        }
+
+        return {
+            nature: item.nature,
+            type: item.type,
+            amount: money(amount),
+            transactionCount: item._count._all,
+        };
+    });
 
     const totalMatches = summary.reduce(
         (sum, item) => sum + item._count._all,
@@ -301,17 +370,36 @@ export async function searchFinancialTransactions(
     return {
         currency: CURRENCY,
         search: input.search,
+        matchedNature: matchedNature ?? null,
+
         totalMatches,
         returnedCount: transactions.length,
         hasMore: totalMatches > transactions.length,
-        totalIncome: money(income?._sum.amount ?? ZERO),
-        totalExpenses: money(expenses?._sum.amount ?? ZERO),
+
+        // Preserve existing response fields
+        totalIncome: money(totalInflow),
+        totalExpenses: money(totalOutflow),
+
+        // NEW: Explicit financial terminology
+        totalInflow: money(totalInflow),
+        totalOutflow: money(totalOutflow),
+
+        regularIncome: money(regularIncome),
+        regularExpenses: money(regularExpenses),
+
+        netCashFlow: money(
+            totalInflow.minus(totalOutflow)
+        ),
+
+        natureBreakdown,
+
         transactions: transactions.map((item) => ({
             ...item,
             amount: money(item.amount),
         })),
     };
 }
+
 
 
 export async function getTopExpenses(
@@ -322,15 +410,24 @@ export async function getTopExpenses(
         where: {
             userId,
             currency: CURRENCY,
-            type: "EXPENSE",
-            transactionDate: monthRange(input.year, input.month),
+
+            // NEW: Only ordinary expenses
+            ...REGULAR_EXPENSE_SCOPE,
+
+            transactionDate: monthRange(
+                input.year,
+                input.month
+            ),
         },
+
         take: input.limit,
+
         orderBy: [
             { amount: "desc" },
             { transactionDate: "desc" },
             { id: "desc" },
         ],
+
         select: {
             id: true,
             amount: true,
@@ -350,12 +447,16 @@ export async function getTopExpenses(
 
     return {
         currency: CURRENCY,
+
         period: {
             month: input.month,
             year: input.year,
         },
+
         returnedCount: transactions.length,
+
         totalOfReturnedExpenses: money(total),
+
         transactions: transactions.map((item, index) => ({
             rank: index + 1,
             ...item,
@@ -363,6 +464,7 @@ export async function getTopExpenses(
         })),
     };
 }
+
 
 
 export async function getBudgetRecommendations(

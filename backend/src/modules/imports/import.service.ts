@@ -12,9 +12,20 @@ import {
     type NormalizedImportRow,
 } from "./import.validation.js";
 
+// NEW: Document-level parser
 import {
-    parseTransactionFile,
-} from "./import.parser.js";
+    parseImportDocument,
+} from "./source/document-parser.js";
+
+// NEW: Source-aware fingerprint
+import {
+    generateSourceFingerprint,
+} from "./source/source-fingerprint.js";
+
+// NEW: Transaction nature
+import type {
+    TransactionNature,
+} from "./intelligence/intelligence.types.js";
 
 import {
     generateTransactionFingerprint,
@@ -23,6 +34,14 @@ import {
 import {
     suggestCategory,
 } from "./import.categorization.js";
+
+import {
+    enrichImportRow,
+} from "./intelligence/transaction-enrichment.js";
+
+import {
+    confirmStatementImport,
+} from "./confirmation/statement-confirm.service.js";
 
 type DatabaseClient =
     | typeof prisma
@@ -35,13 +54,29 @@ type PreparedRow = {
     fingerprint: string;
     status: "PENDING" | "DUPLICATE" | "REJECTED";
     errorMessage?: string;
+
+    sourceFingerprint?: string | null;
+
+    sourceMetadata?: Record<string, string>;
+
+    suggestedNature?: TransactionNature;
+
+    reviewStatus?:
+    | "NOT_REQUIRED"
+    | "PENDING";
+
+    duplicateMatch?:
+    | "NONE"
+    | "EXACT"
+    | "POSSIBLE";
 };
 
 type RowStatus =
     | "PENDING"
     | "IMPORTED"
     | "DUPLICATE"
-    | "REJECTED";
+    | "REJECTED"
+    | "EXCLUDED";
 
 function normalizeRow(raw: Record<string, string>) {
     return {
@@ -137,10 +172,16 @@ export async function prepareImport(
     filename: string,
     buffer: Buffer
 ) {
-    const parsedRows = await parseTransactionFile(
+    const document = await parseImportDocument(
+        userId,
         filename,
         buffer
     );
+
+    const parsedRows = document.rows;
+
+    const isBankStatement =
+        document.sourceFormat === "BANK_STATEMENT";
 
     const categories = await prisma.category.findMany({
         where: {
@@ -203,13 +244,81 @@ export async function prepareImport(
         const fingerprint =
             generateTransactionFingerprint(normalized);
 
+        // NEW: Generate bank transaction
+        // classification suggestions.
+        const enrichedRawData = enrichImportRow(
+            row.rawData,
+            normalized.type,
+            categories
+        );
+
+        const sourceFingerprint =
+            isBankStatement
+                ? generateSourceFingerprint(
+                    document.accountIdentity
+                        ?.sourceAccountId ?? null,
+                    row.rawData
+                )
+                : null;
+
+        const suggestedNature =
+            enrichedRawData.suggestedNature as
+            TransactionNature | undefined;
+
         validRows.push(normalized);
 
         preparedRows.push({
             rowNumber: row.rowNumber,
-            rawData: row.rawData,
+
+            rawData: enrichedRawData,
+
             normalizedData: normalized,
+
             fingerprint,
+
+            sourceFingerprint,
+
+            ...(isBankStatement && {
+                sourceMetadata: {
+                    originalNarration:
+                        row.rawData.sourceDescription ||
+                        row.rawData.description ||
+                        "",
+
+                    reference:
+                        row.rawData.reference ?? "",
+
+                    originalDate:
+                        row.rawData.date ?? "",
+
+                    originalAmount:
+                        normalized.amount,
+
+                    originalType:
+                        normalized.type,
+
+                    currency:
+                        normalized.currency,
+
+                    balance:
+                        row.rawData.balance ?? "",
+
+                    sourcePage:
+                        row.rawData.sourcePage ?? "",
+
+                    sourceEndPage:
+                        row.rawData.sourceEndPage ?? "",
+                },
+
+                suggestedNature:
+                    suggestedNature ?? "UNKNOWN",
+
+                reviewStatus: "PENDING",
+
+                duplicateMatch: "NONE",
+            }),
+
+
             status: "PENDING",
         });
     }
@@ -221,6 +330,64 @@ export async function prepareImport(
             validRows
         );
 
+
+    const sourceFingerprints = [
+        ...new Set(
+            preparedRows
+                .map(
+                    (row) => row.sourceFingerprint
+                )
+                .filter(
+                    (value): value is string =>
+                        typeof value === "string"
+                )
+        ),
+    ];
+
+    const existingSourceTransactions =
+        sourceFingerprints.length > 0
+            ? await prisma.transaction.findMany({
+                where: {
+                    userId,
+
+                    sourceFingerprint: {
+                        in: sourceFingerprints,
+                    },
+                },
+
+                select: {
+                    sourceFingerprint: true,
+                },
+            })
+            : [];
+
+    const existingSourceFingerprints =
+        new Set(
+            existingSourceTransactions.map(
+                (transaction) =>
+                    transaction.sourceFingerprint
+            )
+        );
+
+    const sourceOccurrences =
+        new Map<string, number>();
+
+    for (const row of preparedRows) {
+        if (row.sourceFingerprint) {
+            sourceOccurrences.set(
+                row.sourceFingerprint,
+
+                (
+                    sourceOccurrences.get(
+                        row.sourceFingerprint
+                    ) ?? 0
+                ) + 1
+            );
+        }
+    }
+
+
+
     const seenFingerprints = new Set<string>();
 
     for (const row of preparedRows) {
@@ -228,19 +395,98 @@ export async function prepareImport(
             continue;
         }
 
-        if (existingFingerprints.has(row.fingerprint)) {
+        if (isBankStatement) {
+            const sourceKey =
+                row.sourceFingerprint;
+
+            // Identical source identities appearing
+            // more than once in the same statement
+            // are ambiguous and require review.
+            if (
+                sourceKey &&
+                (sourceOccurrences.get(sourceKey) ?? 0) > 1
+            ) {
+                row.duplicateMatch = "POSSIBLE";
+
+                row.errorMessage =
+                    "Repeated source identity requires review";
+
+                continue;
+            }
+
+            // Strong source match to an already
+            // confirmed financial transaction.
+            if (
+                sourceKey &&
+                existingSourceFingerprints.has(
+                    sourceKey
+                )
+            ) {
+                row.status = "DUPLICATE";
+
+                row.duplicateMatch = "EXACT";
+
+                row.errorMessage =
+                    "Matching bank transaction already exists";
+
+                continue;
+            }
+
+            // Legacy matches are possible duplicates,
+            // not definitive bank transaction identity.
+            if (
+                !sourceKey ||
+                existingFingerprints.has(
+                    row.fingerprint
+                ) ||
+                seenFingerprints.has(
+                    row.fingerprint
+                )
+            ) {
+                row.duplicateMatch = "POSSIBLE";
+
+                row.errorMessage =
+                    "Source identity or possible duplicate requires review";
+            }
+
+            seenFingerprints.add(
+                row.fingerprint
+            );
+
+            continue;
+        }
+
+        // Preserve existing template behavior.
+        if (
+            existingFingerprints.has(
+                row.fingerprint
+            )
+        ) {
             row.status = "DUPLICATE";
+
+            row.duplicateMatch = "EXACT";
+
             row.errorMessage =
                 "Matching transaction already exists";
 
-        } else if (seenFingerprints.has(row.fingerprint)) {
+        } else if (
+            seenFingerprints.has(
+                row.fingerprint
+            )
+        ) {
             row.status = "DUPLICATE";
+
+            row.duplicateMatch = "EXACT";
+
             row.errorMessage =
                 "Duplicate transaction within uploaded file";
         }
 
-        seenFingerprints.add(row.fingerprint);
+        seenFingerprints.add(
+            row.fingerprint
+        );
     }
+
 
     const batch = await prisma.importBatch.create({
         data: {
@@ -254,11 +500,34 @@ export async function prepareImport(
                     data: preparedRows,
                 },
             },
+
+            documentType: document.documentType,
+
+            sourceFormat: document.sourceFormat,
+
+            sourceBank: document.bank,
+
+            sourceAccountId:
+                document.accountIdentity?.sourceAccountId
+                ?? null,
+
+            sourceAccountLast4:
+                document.accountIdentity?.last4
+                ?? null,
+
+            fileHash: document.fileHash,
+
+            ...(document.reconciliation && {
+                reconciliation: {
+                    ...document.reconciliation,
+                },
+            }),
         },
     });
 
     return {
         batch,
+
         summary: {
             totalRows: preparedRows.length,
 
@@ -273,6 +542,8 @@ export async function prepareImport(
             rejected: preparedRows.filter(
                 (row) => row.status === "REJECTED"
             ).length,
+
+            imported: 0,
         },
     };
 }
@@ -306,6 +577,61 @@ export async function getImportPreview(
 ) {
     const batch = await getOwnedBatch(userId, batchId);
 
+    const reviewWhere = {
+        importBatchId: batchId,
+
+        importBatch: {
+            userId,
+        },
+
+        status: "PENDING" as const,
+    };
+
+    const [
+        pendingReview,
+        approvedRows,
+        excludedRows,
+        possibleDuplicates,
+        exactDuplicates,
+    ] = await prisma.$transaction([
+        prisma.transactionImport.count({
+            where: {
+                ...reviewWhere,
+                reviewStatus: "PENDING",
+            },
+        }),
+
+        prisma.transactionImport.count({
+            where: {
+                ...reviewWhere,
+                reviewStatus: "APPROVED",
+            },
+        }),
+
+        prisma.transactionImport.count({
+            where: {
+                ...reviewWhere,
+                reviewStatus: "EXCLUDED",
+            },
+        }),
+
+        prisma.transactionImport.count({
+            where: {
+                ...reviewWhere,
+                duplicateMatch: "POSSIBLE",
+            },
+        }),
+
+        prisma.transactionImport.count({
+            where: {
+                importBatchId: batchId,
+                importBatch: { userId },
+
+                duplicateMatch: "EXACT",
+            },
+        }),
+    ]);
+
     const where: Prisma.TransactionImportWhereInput = {
         importBatchId: batchId,
         importBatch: { userId },
@@ -315,7 +641,7 @@ export async function getImportPreview(
         }),
     };
 
-    const [rows, total, counts] =
+    const [rows, total, counts, statementRow] =
         await prisma.$transaction([
             prisma.transactionImport.findMany({
                 where,
@@ -336,6 +662,25 @@ export async function getImportPreview(
                 },
                 _count: { _all: true },
             }),
+
+            prisma.transactionImport.findFirst({
+                where: {
+                    importBatchId: batchId,
+
+                    importBatch: {
+                        userId,
+                    },
+
+                    rawData: {
+                        path: ["statementReviewRequired"],
+                        equals: "true",
+                    },
+                },
+
+                select: {
+                    id: true,
+                },
+            }),
         ]);
 
     function countStatus(status: RowStatus) {
@@ -347,12 +692,34 @@ export async function getImportPreview(
     return {
         batch,
 
+        statementReviewRequired:
+            batch.status === "REVIEW" &&
+            (
+                batch.sourceFormat === "BANK_STATEMENT" ||
+                Boolean(statementRow)
+            ),
+        reviewSummary: {
+            pendingReview,
+            approvedRows,
+            excludedRows,
+            possibleDuplicates,
+            exactDuplicates,
+        },
         summary: {
             totalRows: batch.totalRows,
-            readyToImport: countStatus("PENDING"),
+
+            readyToImport:
+                batch.sourceFormat === "BANK_STATEMENT"
+                    ? approvedRows
+                    : countStatus("PENDING"),
+
             duplicates: countStatus("DUPLICATE"),
+
             rejected: countStatus("REJECTED"),
+
             imported: countStatus("IMPORTED"),
+
+            excluded: countStatus("EXCLUDED"),
         },
 
         rows,
@@ -407,6 +774,22 @@ export async function confirmImport(
 ) {
     return prisma.$transaction(
         async (tx) => {
+            const locked = await tx.$queryRaw<
+                { id: string }[]
+            >`
+    SELECT "id"
+    FROM "ImportBatch"
+    WHERE "id" = ${batchId}
+      AND "userId" = ${userId}
+    FOR UPDATE
+`;
+
+            if (locked.length === 0) {
+                throw new AppError(
+                    404,
+                    "Import batch not found"
+                );
+            }
             const batch = await tx.importBatch.findFirst({
                 where: {
                     id: batchId,
@@ -429,6 +812,42 @@ export async function confirmImport(
                 };
             }
 
+            // Only review-stage batches can be confirmed.
+            if (batch.status !== "REVIEW") {
+                throw new AppError(
+                    409,
+                    "Import is not available for confirmation"
+                );
+            }
+
+            // Temporarily prevent unclassified bank statements
+            // from being imported into financial transactions.
+            const statementRow =
+                await tx.transactionImport.findFirst({
+                    where: {
+                        importBatchId: batchId,
+
+                        rawData: {
+                            path: ["statementReviewRequired"],
+                            equals: "true",
+                        },
+                    },
+
+                    select: {
+                        id: true,
+                    },
+                });
+
+            if (
+                statementRow &&
+                batch.sourceFormat !== "BANK_STATEMENT"
+            ) {
+                throw new AppError(
+                    409,
+                    "Legacy bank statement detected. Please upload the statement again."
+                );
+            }
+
             // Atomically claim this batch for confirmation.
             const claimed = await tx.importBatch.updateMany({
                 where: {
@@ -446,6 +865,16 @@ export async function confirmImport(
                 throw new AppError(
                     409,
                     "Import is not available for confirmation"
+                );
+            }
+
+            if (
+                batch.sourceFormat === "BANK_STATEMENT"
+            ) {
+                return confirmStatementImport(
+                    tx,
+                    userId,
+                    batch
                 );
             }
 
@@ -621,6 +1050,25 @@ export async function confirmImport(
                 });
             }
 
+            const [
+                duplicateRows,
+                rejectedRows,
+            ] = await Promise.all([
+                tx.transactionImport.count({
+                    where: {
+                        importBatchId: batchId,
+                        status: "DUPLICATE",
+                    },
+                }),
+
+                tx.transactionImport.count({
+                    where: {
+                        importBatchId: batchId,
+                        status: "REJECTED",
+                    },
+                }),
+            ]);
+
             const completedBatch =
                 await tx.importBatch.update({
                     where: {
@@ -630,7 +1078,16 @@ export async function confirmImport(
 
                     data: {
                         status: "COMPLETED",
+
                         importedRows: importedCount,
+
+                        duplicateRows,
+
+                        rejectedRows,
+
+                        excludedRows: 0,
+
+                        completedAt: new Date(),
                     },
                 });
 

@@ -30,7 +30,9 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "openai": "^7.62.0",
+    "pdfjs-dist": "^6.5.438",
     "sharp": "^0.35.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {

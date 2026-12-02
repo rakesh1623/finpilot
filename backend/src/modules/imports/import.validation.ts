@@ -67,6 +67,7 @@ export const importPreviewQuerySchema =
             "IMPORTED",
             "DUPLICATE",
             "REJECTED",
+            "EXCLUDED",
         ]).optional(),
     });
 

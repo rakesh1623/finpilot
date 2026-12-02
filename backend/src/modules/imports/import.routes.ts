@@ -17,9 +17,30 @@ import {
     remove,
 } from "./import.controller.js";
 
+import {
+    getReviews,
+    updateReview,
+    bulkUpdateReviews,
+} from "./review/review.controller.js";
+
 const router = Router();
 
 router.use(authenticate);
+
+router.get(
+    "/:batchId/reviews",
+    getReviews
+);
+
+router.post(
+    "/:batchId/reviews/bulk",
+    bulkUpdateReviews
+);
+
+router.patch(
+    "/:batchId/reviews/:rowId",
+    updateReview
+);
 
 router.post(
     "/upload",

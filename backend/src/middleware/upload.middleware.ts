@@ -20,11 +20,11 @@ export const uploadTransactionFile = multer({
             .extname(file.originalname)
             .toLowerCase();
 
-        if (![".csv", ".xlsx"].includes(extension)) {
+        if (![".csv", ".xlsx", ".xls", ".pdf"].includes(extension)) {
             return callback(
                 new AppError(
                     400,
-                    "Only CSV and XLSX files are supported"
+                    "Only CSV, XLS, XLSX and PDF files are supported"
                 )
             );
         }

@@ -12,6 +12,12 @@ import type {
     ConfirmImportResponse,
     ImportHistoryQuery,
     ImportPreviewQuery,
+    ReviewFilters,
+    ReviewListResponse,
+    UpdateReviewRequest,
+    UpdateReviewResponse,
+    BulkReviewRequest,
+    BulkReviewResponse,
 } from "./import.types";
 
 export const importApi = baseApi.injectEndpoints({
@@ -97,6 +103,68 @@ export const importApi = baseApi.injectEndpoints({
             invalidatesTags: (_result, error) =>
                 error ? [] : ["Import"],
         }),
+
+        getTransactionReviews: builder.query<
+            ApiResponse<ReviewListResponse>,
+            ReviewFilters
+        >({
+            query: ({ batchId, ...params }) => ({
+                url: `/imports/${batchId}/reviews`,
+                params,
+            }),
+
+            providesTags: (_result, _error, args) => [
+                {
+                    type: "Import",
+                    id: `REVIEW-${args.batchId}`,
+                },
+            ],
+        }),
+
+        updateTransactionReview: builder.mutation<
+            ApiResponse<UpdateReviewResponse>,
+            UpdateReviewRequest
+        >({
+            query: ({ batchId, rowId, ...body }) => ({
+                url: `/imports/${batchId}/reviews/${rowId}`,
+                method: "PATCH",
+                body,
+            }),
+
+            invalidatesTags: (_result, _error, args) => [
+                {
+                    type: "Import",
+                    id: `REVIEW-${args.batchId}`,
+                },
+                {
+                    type: "Import",
+                    id: args.batchId,
+                },
+            ],
+        }),
+
+        bulkReviewTransactions: builder.mutation<
+            ApiResponse<BulkReviewResponse>,
+            BulkReviewRequest
+        >({
+            query: ({ batchId, ...body }) => ({
+                url: `/imports/${batchId}/reviews/bulk`,
+                method: "POST",
+                body,
+            }),
+
+            invalidatesTags: (_result, _error, args) => [
+                {
+                    type: "Import",
+                    id: `REVIEW-${args.batchId}`,
+                },
+                {
+                    type: "Import",
+                    id: args.batchId,
+                },
+            ],
+        }),
+
     }),
 });
 
@@ -106,4 +174,7 @@ export const {
     useGetImportPreviewQuery,
     useConfirmImportMutation,
     useCancelImportMutation,
+    useGetTransactionReviewsQuery,
+    useUpdateTransactionReviewMutation,
+    useBulkReviewTransactionsMutation,
 } = importApi;

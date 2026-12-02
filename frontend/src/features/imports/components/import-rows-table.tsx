@@ -27,6 +27,14 @@ import type {
     ImportRow,
 } from "../import.types";
 
+import {
+    IntelligentTransactionCell,
+} from "./intelligent-transaction-cell";
+
+import {
+    readImportIntelligence,
+} from "../import-intelligence.utils";
+
 interface ImportRowsTableProps {
     rows: ImportRow[];
     isLoading?: boolean;
@@ -69,20 +77,20 @@ export function ImportRowsTable({
 
     return (
         <div className="overflow-x-auto">
-            <Table>
+            <Table className="w-full min-w-300 table-fixed">
                 <TableHeader>
                     <TableRow>
-                        <TableHead>Row</TableHead>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Transaction</TableHead>
-                        <TableHead>Category</TableHead>
-                        <TableHead>Type</TableHead>
+                        <TableHead className="w-16.25">Row</TableHead>
+                        <TableHead className="w-31.25">Date</TableHead>
+                        <TableHead className="w-[32%]">Transaction</TableHead>
+                        <TableHead className="w-35">Category</TableHead>
+                        <TableHead className="w-25">Direction / Type</TableHead>
 
-                        <TableHead className="text-right">
+                        <TableHead className="w-31.25 text-right">
                             Amount
                         </TableHead>
 
-                        <TableHead>Status</TableHead>
+                        <TableHead className="w-36.25">Status</TableHead>
                         <TableHead>Details</TableHead>
                     </TableRow>
                 </TableHeader>
@@ -92,19 +100,22 @@ export function ImportRowsTable({
                         const normalized =
                             row.normalizedData;
 
-                        const description =
-                            normalized?.description ??
-                            getRawValue(
-                                row.rawData,
-                                "description"
-                            );
+                        // const description =
+                        //     normalized?.description ??
+                        //     getRawValue(
+                        //         row.rawData,
+                        //         "description"
+                        //     );
 
-                        const merchant =
-                            normalized?.merchant ??
-                            getRawValue(
-                                row.rawData,
-                                "merchant"
-                            );
+                        // const merchant =
+                        //     normalized?.merchant ??
+                        //     getRawValue(
+                        //         row.rawData,
+                        //         "merchant"
+                        //     );
+
+                        const intelligence =
+                            readImportIntelligence(row.rawData);
 
                         const categoryName =
                             (
@@ -120,12 +131,12 @@ export function ImportRowsTable({
                                 "category"
                             );
 
-                        const type =
-                            normalized?.type ??
-                            getRawValue(
-                                row.rawData,
-                                "type"
-                            );
+                        // const type =
+                        //     normalized?.type ??
+                        //     getRawValue(
+                        //         row.rawData,
+                        //         "type"
+                        //     );
 
                         const date =
                             normalized?.date
@@ -147,32 +158,71 @@ export function ImportRowsTable({
                                     {date}
                                 </TableCell>
 
-                                <TableCell>
-                                    <div className="min-w-40 max-w-64">
-                                        <p className="wrap-break-word font-medium">
-                                            {description}
-                                        </p>
+                                <TableCell className="align-top whitespace-normal">
 
-                                        <p className="wrap-break-word text-xs text-muted-foreground">
-                                            {merchant}
-                                        </p>
-                                    </div>
+                                    {intelligence.isBankStatement ? (
+                                        <IntelligentTransactionCell
+                                            rawData={row.rawData}
+                                        />
+                                    ) : (
+                                        <div className="min-w-0 space-y-1">
+
+                                            <p className="whitespace-normal text-sm font-medium wrap-anywhere">
+                                                {normalized?.description ||
+                                                    getRawValue(
+                                                        row.rawData,
+                                                        "description"
+                                                    )}
+                                            </p>
+
+                                            {normalized?.merchant && (
+                                                <p className="text-xs text-muted-foreground wrap-anywhere">
+                                                    {normalized.merchant}
+                                                </p>
+                                            )}
+
+                                        </div>
+                                    )}
+
                                 </TableCell>
 
-                                <TableCell>
-                                    {categoryName}
+                                <TableCell className="align-top whitespace-normal">
+
+                                    {intelligence.isBankStatement ? (
+                                        <div className="space-y-1">
+
+                                            <p className="text-sm wrap-anywhere">
+                                                {intelligence.category ||
+                                                    intelligence.categoryHint ||
+                                                    "Unclassified"}
+                                            </p>
+
+                                            <p className="text-xs text-muted-foreground">
+                                                {intelligence.category
+                                                    ? "Suggested category"
+                                                    : intelligence.categoryHint
+                                                        ? "Category not assigned"
+                                                        : "Review required"}
+                                            </p>
+
+                                        </div>
+                                    ) : (
+                                        categoryName
+                                    )}
+
                                 </TableCell>
 
-                                <TableCell>
-                                    <span
-                                        className={
-                                            type === "INCOME"
-                                                ? "text-emerald-600 dark:text-emerald-400"
-                                                : "text-muted-foreground"
-                                        }
-                                    >
-                                        {type}
-                                    </span>
+                                <TableCell className="align-top text-muted-foreground">
+
+                                    {intelligence.isBankStatement
+                                        ? normalized?.type === "INCOME"
+                                            ? "Credit"
+                                            : normalized?.type === "EXPENSE"
+                                                ? "Debit"
+                                                : "—"
+                                        : normalized?.type ||
+                                        getRawValue(row.rawData, "type")}
+
                                 </TableCell>
 
                                 <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">
@@ -187,10 +237,15 @@ export function ImportRowsTable({
                                         )}
                                 </TableCell>
 
-                                <TableCell>
-                                    <ImportStatusBadge
-                                        status={row.status}
-                                    />
+                                <TableCell className="align-top">
+                                    {intelligence.isBankStatement &&
+                                        row.status === "PENDING" ? (
+                                        <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                                            Review required
+                                        </span>
+                                    ) : (
+                                        <ImportStatusBadge status={row.status} />
+                                    )}
                                 </TableCell>
 
                                 <TableCell>
@@ -210,6 +265,33 @@ export function ImportRowsTable({
                                                         : "—"
                                             )}
                                     </p>
+
+                                    {row.rawData.sourceDocumentType === "PDF" && (
+                                        <p className="text-xs text-muted-foreground">
+                                            PDF page{" "}
+                                            {getRawValue(
+                                                row.rawData,
+                                                "sourcePage"
+                                            )}
+
+                                            {row.rawData.sourcePage !==
+                                                row.rawData.sourceEndPage && (
+                                                    <>
+                                                        {" – "}
+                                                        {getRawValue(
+                                                            row.rawData,
+                                                            "sourceEndPage"
+                                                        )}
+                                                    </>
+                                                )}
+                                        </p>
+                                    )}
+
+                                    {row.duplicateMatch === "POSSIBLE" && (
+                                        <p className="whitespace-normal text-xs text-amber-700 dark:text-amber-400 wrap-anywhere">
+                                            Possible duplicate or unverified source identity
+                                        </p>
+                                    )}
                                 </TableCell>
                             </TableRow>
                         );

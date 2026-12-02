@@ -14,7 +14,8 @@ export type ImportRowStatus =
     | "PENDING"
     | "IMPORTED"
     | "DUPLICATE"
-    | "REJECTED";
+    | "REJECTED"
+    | "EXCLUDED";
 
 export interface ImportBatch {
     id: string;
@@ -23,7 +24,23 @@ export interface ImportBatch {
     status: ImportBatchStatus;
     totalRows: number;
     importedRows: number;
+    excludedRows: number;
+    duplicateRows: number;
+    rejectedRows: number;
+    completedAt: string | null;
     createdAt: string;
+
+    documentType?: "CSV" | "XLS" | "XLSX" | "PDF" | null;
+
+    sourceFormat?:
+    | "TRANSACTION_TEMPLATE"
+    | "BANK_STATEMENT";
+
+    sourceBank?: string | null;
+
+    sourceAccountLast4?: string | null;
+
+    reconciliation?: ImportReconciliation | null;
 }
 
 export interface NormalizedImportRow {
@@ -47,6 +64,16 @@ export interface ImportRow {
     fingerprint: string;
     status: ImportRowStatus;
     errorMessage: string | null;
+
+    suggestedNature?: TransactionNature | null;
+
+    reviewStatus?: ImportReviewStatus;
+
+    duplicateMatch?: ImportDuplicateMatch;
+
+    reviewedData?: Record<string, unknown> | null;
+
+    reviewedAt?: string | null;
 }
 
 export interface ImportSummary {
@@ -55,6 +82,7 @@ export interface ImportSummary {
     duplicates: number;
     rejected: number;
     imported: number;
+    excluded?: number;
 }
 
 export interface ImportHistoryResponse {
@@ -67,6 +95,9 @@ export interface ImportPreviewResponse {
     summary: ImportSummary;
     rows: ImportRow[];
     pagination: Pagination;
+    statementReviewRequired: boolean;
+
+    reviewSummary?: ImportReviewSummary;
 }
 
 export interface UploadImportResponse {
@@ -76,6 +107,8 @@ export interface UploadImportResponse {
 
 export interface ConfirmImportResponse {
     batch: ImportBatch;
+    importedRows: number;
+    alreadyCompleted: boolean;
     summary?: ImportSummary;
 }
 
@@ -89,4 +122,214 @@ export interface ImportPreviewQuery {
     page: number;
     limit: number;
     status?: ImportRowStatus;
+}
+
+export type TransactionNature =
+    | "REGULAR"
+    | "TRANSFER"
+    | "INVESTMENT"
+    | "REFUND"
+    | "DEBT_REPAYMENT"
+    | "LOAN_PROCEEDS"
+    | "CASH_WITHDRAWAL"
+    | "UNKNOWN";
+
+export type ImportReviewStatus =
+    | "NOT_REQUIRED"
+    | "PENDING"
+    | "APPROVED"
+    | "EXCLUDED";
+
+export type ImportDuplicateMatch =
+    | "NONE"
+    | "EXACT"
+    | "POSSIBLE";
+
+export interface ImportReconciliation {
+    status:
+    | "PASSED"
+    | "PARTIAL"
+    | "FAILED"
+    | "NOT_AVAILABLE";
+
+    transactionCount: number;
+
+    debitCount?: number;
+    creditCount?: number;
+
+    debitTotal?: string;
+    creditTotal?: string;
+
+    openingBalance?: string;
+    closingBalance?: string;
+
+    balanceMismatchCount?: number;
+
+    summaryVerified: boolean;
+
+    errors: string[];
+}
+
+export interface ImportReviewSummary {
+    pendingReview: number;
+    approvedRows: number;
+    excludedRows: number;
+    possibleDuplicates: number;
+    exactDuplicates: number;
+}
+
+export type ReviewPaymentMethod =
+    | "UPI"
+    | "NEFT"
+    | "IMPS"
+    | "RTGS"
+    | "ACH"
+    | "CARD"
+    | "ATM"
+    | "CHEQUE"
+    | "CASH"
+    | "BANK_TRANSFER"
+    | "OTHER"
+    | "UNKNOWN";
+
+export type DuplicateResolution =
+    | "UNRESOLVED"
+    | "KEEP"
+    | "EXCLUDE";
+
+export interface ReviewEffectiveData {
+    description: string;
+    merchant: string | null;
+    categoryId: string | null;
+    nature: TransactionNature;
+    paymentMethod: ReviewPaymentMethod;
+}
+
+export interface TransactionReviewRow {
+    id: string;
+    rowNumber: number;
+
+    status:
+    | "PENDING"
+    | "DUPLICATE"
+    | "REJECTED"
+    | "IMPORTED";
+
+    reviewStatus: ImportReviewStatus;
+
+    duplicateMatch: ImportDuplicateMatch;
+    duplicateResolution: DuplicateResolution;
+
+    reviewVersion: number;
+    reviewedAt: string | null;
+
+    suggestedNature: TransactionNature | null;
+
+    amount: string | null;
+    currency: string;
+    type: "INCOME" | "EXPENSE" | null;
+    date: string | null;
+
+    originalNarration: string;
+    effectiveData: ReviewEffectiveData;
+
+    errorMessage: string | null;
+}
+
+export interface TransactionReviewSummary {
+    totalRows: number;
+    reviewableRows: number;
+    reviewedRows: number;
+
+    pending: number;
+    approved: number;
+    excluded: number;
+    rejected: number;
+    exactDuplicates: number;
+    possibleDuplicates: number;
+    unresolvedDuplicates: number;
+    imported: number;
+
+    progressPercentage: number;
+    reviewComplete: boolean;
+    readyForConfirmation: boolean;
+}
+
+export interface ReviewFilters {
+    batchId: string;
+    page: number;
+    limit: number;
+
+    reviewStatus?:
+    | "PENDING"
+    | "APPROVED"
+    | "EXCLUDED";
+
+    nature?: TransactionNature;
+
+    duplicateMatch?: ImportDuplicateMatch;
+
+    search?: string;
+}
+
+export interface ReviewListResponse {
+    batch: {
+        id: string;
+        status: string;
+        sourceBank: string | null;
+        sourceAccountLast4: string | null;
+    };
+
+    summary: TransactionReviewSummary;
+    rows: TransactionReviewRow[];
+
+    pagination: {
+        page: number;
+        limit: number;
+        total: number;
+        totalPages: number;
+    };
+}
+
+export interface UpdateReviewRequest {
+    batchId: string;
+    rowId: string;
+
+    action:
+    | "SAVE"
+    | "APPROVE"
+    | "EXCLUDE"
+    | "RESET";
+
+    expectedVersion: number;
+
+    changes?: Partial<ReviewEffectiveData>;
+
+    duplicateResolution?: "KEEP" | "EXCLUDE";
+}
+
+export interface BulkReviewRequest {
+    batchId: string;
+
+    action:
+    | "APPROVE"
+    | "EXCLUDE"
+    | "RESET";
+
+    rows: {
+        rowId: string;
+        expectedVersion: number;
+    }[];
+}
+
+export interface UpdateReviewResponse {
+    row: TransactionReviewRow;
+    summary: TransactionReviewSummary;
+}
+
+export interface BulkReviewResponse {
+    action: string;
+    updatedCount: number;
+    rows: TransactionReviewRow[];
+    summary: TransactionReviewSummary;
 }

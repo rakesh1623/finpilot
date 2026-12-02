@@ -1,6 +1,14 @@
 
 import { Prisma } from "../../../generated/prisma/index.js";
 import { prisma } from "../../lib/prisma.js";
+import {
+    REGULAR_FINANCIAL_SCOPE,
+    REGULAR_EXPENSE_SCOPE,
+} from "./financial-scope.js";
+
+import {
+    getCashFlowSummary,
+} from "./cash-flow.service.js";
 
 type Period = {
     month: number;
@@ -32,25 +40,44 @@ function percentage(
     );
 }
 
+
 export async function getOverview(
     userId: string,
     period: Period
 ) {
-    const totals = await prisma.transaction.groupBy({
-        by: ["type"],
-        where: {
+    const range = monthRange(
+        period.year,
+        period.month
+    );
+
+    const [totals, cashFlow] = await Promise.all([
+        prisma.transaction.groupBy({
+            by: ["type"],
+            where: {
+                userId,
+                currency: CURRENCY,
+
+                ...REGULAR_FINANCIAL_SCOPE,
+
+                transactionDate: range,
+            },
+            _sum: { amount: true },
+        }),
+
+        getCashFlowSummary(
             userId,
-            currency: CURRENCY,
-            transactionDate: monthRange(period.year, period.month),
-        },
-        _sum: { amount: true },
-    });
+            range.gte,
+            range.lt
+        ),
+    ]);
 
-    const income = totals.find(t => t.type === "INCOME")
-        ?._sum.amount ?? ZERO;
+    const income = totals.find(
+        t => t.type === "INCOME"
+    )?._sum.amount ?? ZERO;
 
-    const expenses = totals.find(t => t.type === "EXPENSE")
-        ?._sum.amount ?? ZERO;
+    const expenses = totals.find(
+        t => t.type === "EXPENSE"
+    )?._sum.amount ?? ZERO;
 
     const netSavings = income.minus(expenses);
 
@@ -61,8 +88,11 @@ export async function getOverview(
         expenses: money(expenses),
         netSavings: money(netSavings),
         savingsRate: percentage(netSavings, income),
+
+        cashFlow,
     };
 }
+
 
 export async function getCategoryBreakdown(
     userId: string,
@@ -73,7 +103,9 @@ export async function getCategoryBreakdown(
         where: {
             userId,
             currency: CURRENCY,
-            type: "EXPENSE",
+
+            ...REGULAR_EXPENSE_SCOPE,
+
             transactionDate: monthRange(period.year, period.month),
         },
         _sum: { amount: true },
@@ -141,6 +173,9 @@ export async function getMonthlyTrends(
         where: {
             userId,
             currency: CURRENCY,
+
+            ...REGULAR_FINANCIAL_SCOPE,
+
             transactionDate: { gte: start, lt: end },
         },
         _sum: { amount: true },
@@ -219,8 +254,10 @@ export async function getBudgetAnalytics(
         by: ["categoryId"],
         where: {
             userId,
-            type: "EXPENSE",
             currency: CURRENCY,
+
+            ...REGULAR_EXPENSE_SCOPE,
+
             transactionDate: monthRange(period.year, period.month),
             categoryId: {
                 in: budgets.map(b => b.categoryId),

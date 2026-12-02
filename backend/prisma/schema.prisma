@@ -37,6 +37,7 @@ enum ImportRowStatus {
   IMPORTED
   DUPLICATE
   REJECTED
+  EXCLUDED
 }
 
 enum ReceiptStatus {
@@ -44,25 +45,24 @@ enum ReceiptStatus {
   COMPLETED
 }
 
-
 model ReceiptScan {
-  id                   String        @id @default(uuid())
-  userId               String
-  transactionId        String?       @unique
+  id            String  @id @default(uuid())
+  userId        String
+  transactionId String? @unique
 
-  filename             String
-  imageHash            String
-  status               ReceiptStatus @default(REVIEW)
+  filename  String
+  imageHash String
+  status    ReceiptStatus @default(REVIEW)
 
-  extractedData        Json
-  reviewedData         Json
+  extractedData Json
+  reviewedData  Json
 
-  fingerprint          String?
-  duplicateDetected    Boolean       @default(false)
+  fingerprint            String?
+  duplicateDetected      Boolean @default(false)
   duplicateTransactionId String?
 
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
@@ -71,7 +71,6 @@ model ReceiptScan {
   @@index([userId, imageHash])
   @@index([userId, status])
 }
-
 
 model User {
   id           String   @id @default(uuid())
@@ -86,7 +85,7 @@ model User {
   budgets       Budget[]
   conversations AIConversation[]
   importBatches ImportBatch[]
-  receiptScans ReceiptScan[]
+  receiptScans  ReceiptScan[]
 }
 
 model Category {
@@ -115,14 +114,23 @@ model Transaction {
   merchant        String?
   transactionDate DateTime
   fingerprint     String?
-  receiptScan ReceiptScan?
+  receiptScan     ReceiptScan?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
+
+  nature        TransactionNature        @default(REGULAR)
+  paymentMethod TransactionPaymentMethod @default(UNKNOWN)
+
+  sourceAccountId   String?
+  sourceFingerprint String? @unique
+  sourceMetadata    Json?
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@unique([userId, fingerprint])
+  @@index([userId, nature, transactionDate])
+  @@index([userId, sourceAccountId, transactionDate])
   @@index([userId, transactionDate])
   @@index([userId, categoryId])
 }
@@ -169,34 +177,122 @@ model AIMessage {
 }
 
 model ImportBatch {
-  id           String       @id @default(uuid())
-  userId       String
-  filename     String
-  status       ImportStatus @default(PROCESSING)
-  totalRows    Int          @default(0)
-  importedRows Int          @default(0)
-  createdAt    DateTime     @default(now())
+  id            String       @id @default(uuid())
+  userId        String
+  filename      String
+  status        ImportStatus @default(PROCESSING)
+  totalRows     Int          @default(0)
+  importedRows  Int          @default(0)
+  excludedRows  Int          @default(0)
+  duplicateRows Int          @default(0)
+  rejectedRows  Int          @default(0)
+  completedAt   DateTime?
+  createdAt     DateTime     @default(now())
+
+  documentType ImportDocumentType?
+  sourceFormat ImportSourceFormat  @default(TRANSACTION_TEMPLATE)
+
+  sourceBank         String?
+  sourceAccountId    String?
+  sourceAccountLast4 String?
+
+  fileHash       String?
+  reconciliation Json?
 
   user User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   rows TransactionImport[]
 
+  @@index([userId, fileHash])
+  @@index([userId, sourceAccountId])
   @@index([userId, createdAt])
 }
 
 model TransactionImport {
-  id             String          @id @default(uuid())
-  importBatchId  String
-  rowNumber      Int
-  transactionId  String?
-  rawData        Json
-  normalizedData Json
-  fingerprint    String
-  status         ImportRowStatus @default(PENDING)
-  errorMessage   String?
+  id                String          @id @default(uuid())
+  importBatchId     String
+  rowNumber         Int
+  transactionId     String?
+  rawData           Json
+  normalizedData    Json
+  fingerprint       String
+  status            ImportRowStatus @default(PENDING)
+  errorMessage      String?
+  sourceFingerprint String?
+  sourceMetadata    Json?
 
-  importBatch ImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  suggestedNature TransactionNature?
+
+  reviewStatus   ImportReviewStatus   @default(NOT_REQUIRED)
+  duplicateMatch ImportDuplicateMatch @default(NONE)
+
+  reviewedData Json?
+  reviewedAt   DateTime?
+
+  importBatch         ImportBatch               @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  duplicateResolution ImportDuplicateResolution @default(UNRESOLVED)
+  reviewVersion       Int                       @default(0)
 
   @@unique([importBatchId, rowNumber])
+  @@index([importBatchId, reviewStatus])
+  @@index([importBatchId, duplicateMatch])
+  @@index([sourceFingerprint])
   @@index([importBatchId, status])
   @@index([fingerprint])
+}
+
+enum TransactionNature {
+  REGULAR
+  TRANSFER
+  INVESTMENT
+  REFUND
+  DEBT_REPAYMENT
+  LOAN_PROCEEDS
+  CASH_WITHDRAWAL
+  UNKNOWN
+}
+
+enum TransactionPaymentMethod {
+  UPI
+  NEFT
+  IMPS
+  RTGS
+  ACH
+  CARD
+  ATM
+  CHEQUE
+  CASH
+  BANK_TRANSFER
+  OTHER
+  UNKNOWN
+}
+
+enum ImportDocumentType {
+  CSV
+  XLS
+  XLSX
+  PDF
+}
+
+enum ImportSourceFormat {
+  TRANSACTION_TEMPLATE
+  BANK_STATEMENT
+}
+
+enum ImportReviewStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  EXCLUDED
+}
+
+enum ImportDuplicateMatch {
+  NONE
+  EXACT
+  POSSIBLE
+}
+
+enum ImportDuplicateResolution {
+  UNRESOLVED
+  KEEP
+  EXCLUDE
 }

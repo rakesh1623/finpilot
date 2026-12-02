@@ -42,14 +42,17 @@ import {
     FinancialSummary,
 } from "./financial-summary";
 
-import {
-    SpendingBreakdown,
-} from "./spending-breakdown";
+// import {
+//     SpendingBreakdown,
+// } from "./spending-breakdown";
 
+// import {
+//     MonthlyTrends,
+// } from "./monthly-trends";
 import {
-    MonthlyTrends,
-} from "./monthly-trends";
-
+    LazyMonthlyTrends,
+    LazySpendingBreakdown,
+} from "./lazy-charts";
 import {
     BudgetUtilization,
 } from "./budget-utilization";
@@ -57,6 +60,10 @@ import {
 import {
     RecentTransactions,
 } from "./recent-transactions";
+
+import {
+    CashFlowSummary,
+} from "./cash-flow-summary";
 
 const QUERY_OPTIONS = {
     refetchOnFocus: true,
@@ -193,7 +200,15 @@ export function FinancialDashboard() {
                 }
             />
 
-            <MonthlyTrends
+            {overviewQuery.currentData?.data.cashFlow && (
+                <CashFlowSummary
+                    data={
+                        overviewQuery.currentData.data.cashFlow
+                    }
+                />
+            )}
+
+            <LazyMonthlyTrends
                 data={
                     trendsQuery.currentData?.data
                 }
@@ -211,7 +226,7 @@ export function FinancialDashboard() {
             />
 
             <div className="grid min-w-0 gap-6 xl:grid-cols-2">
-                <SpendingBreakdown
+                <LazySpendingBreakdown
                     data={
                         categoriesQuery.currentData?.data
                     }

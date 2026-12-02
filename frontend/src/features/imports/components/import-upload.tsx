@@ -18,7 +18,9 @@ import {
     FileSpreadsheet,
     Download,
     Loader2,
+    Landmark,
     X,
+    FileText,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -202,12 +204,13 @@ export function ImportUpload() {
         <Card>
             <CardHeader>
                 <CardTitle>
-                    Upload transactions
+                    Smart transaction import
                 </CardTitle>
 
                 <CardDescription>
-                    Import transaction records from a
-                    CSV or Excel spreadsheet.
+                    Upload bank statements or transaction
+                    spreadsheets. FinPilot automatically detects
+                    supported columns and transaction formats.
                 </CardDescription>
             </CardHeader>
 
@@ -220,7 +223,7 @@ export function ImportUpload() {
                     <input
                         id="transaction-file"
                         type="file"
-                        accept=".csv,.xlsx"
+                        accept=".csv,.xls,.xlsx,.pdf"
                         className="hidden"
                         disabled={busy}
                         aria-label="Select transaction file"
@@ -261,11 +264,11 @@ export function ImportUpload() {
                             </p>
 
                             <p className="text-sm text-muted-foreground">
-                                CSV or XLSX · Maximum 5 MB
+                                CSV, XLS, XLSX or PDF · Maximum 5 MB
                             </p>
 
                             <p className="text-xs text-muted-foreground">
-                                Up to 1,000 transaction rows
+                                Up to 1,000 transactions or 50 PDF pages
                             </p>
                         </div>
 
@@ -285,7 +288,11 @@ export function ImportUpload() {
 
                     {selectedFile && (
                         <div className="flex items-center gap-3 rounded-lg border p-3">
-                            <FileSpreadsheet className="size-8 shrink-0 text-emerald-500" />
+                            {selectedFile.name.toLowerCase().endsWith(".pdf") ? (
+                                <FileText className="size-8 shrink-0 text-red-500" />
+                            ) : (
+                                <FileSpreadsheet className="size-8 shrink-0 text-emerald-500" />
+                            )}
 
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-medium">
@@ -368,27 +375,163 @@ export function ImportUpload() {
                         </Button>
                     </div>
                 </form>
+                <div className="space-y-3">
+                    <h3 className="text-sm font-semibold">
+                        Supported document formats
+                    </h3>
 
-                <div className="space-y-2 rounded-lg bg-muted/40 p-4">
-                    <p className="text-sm font-medium">
-                        Supported file format
+                    <div className="grid gap-3 sm:grid-cols-2">
+
+                        {/* Bank statements */}
+                        <div className="space-y-2 rounded-xl border p-4">
+                            <Landmark className="size-6 text-teal-600 dark:text-teal-400" />
+
+                            <p className="text-sm font-medium">
+                                Bank statements
+                            </p>
+
+                            <p className="text-xs text-muted-foreground">
+                                Supported HDFC PDF and Excel statements,
+                                along with compatible debit/credit
+                                spreadsheets.
+                            </p>
+
+                            <p className="text-xs text-muted-foreground">
+                                PDF statements must contain selectable
+                                text and must not be password-protected.
+                            </p>
+
+                            <p className="text-xs text-amber-600 dark:text-amber-400">
+                                Preview only — financial classification
+                                review required.
+                            </p>
+                        </div>
+
+                        {/* Transaction spreadsheets */}
+                        <div className="space-y-2 rounded-xl border p-4">
+                            <FileSpreadsheet className="size-6 text-emerald-600 dark:text-emerald-400" />
+
+                            <p className="text-sm font-medium">
+                                Transaction spreadsheets
+                            </p>
+
+                            <p className="text-xs text-muted-foreground">
+                                CSV, XLS and XLSX files with flexible
+                                column names and automatic header detection.
+                            </p>
+
+                            <p className="text-xs text-muted-foreground">
+                                Supports ISO and Indian day-first dates
+                                in flexible spreadsheet formats.
+                                Only INR is supported.
+                            </p>
+
+                            <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                                Review and import supported transaction templates.
+                            </p>
+                        </div>
+
+                    </div>
+                </div>
+                <div className="space-y-3 rounded-xl bg-muted/30 p-4">
+                    <h3 className="text-sm font-semibold">
+                        FinPilot transaction template
+                    </h3>
+
+                    <p className="text-xs text-muted-foreground">
+                        Use the following format when preparing
+                        your own transaction spreadsheet.
                     </p>
 
-                    <p className="wrap-break-word font-mono text-xs text-muted-foreground">
-                        date, description, amount, type,
-                        merchant, category, currency
+                    <div className="overflow-x-auto rounded-lg border">
+                        <table className="w-full min-w-175 text-xs">
+                            <thead className="bg-muted">
+                                <tr>
+                                    {[
+                                        "date",
+                                        "description",
+                                        "amount",
+                                        "type",
+                                        "merchant",
+                                        "category",
+                                        "currency",
+                                    ].map((column) => (
+                                        <th
+                                            key={column}
+                                            className="px-3 py-2 text-left font-medium"
+                                        >
+                                            {column}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                {[
+                                    [
+                                        "2026-11-25",
+                                        "Food delivery",
+                                        "450.00",
+                                        "EXPENSE",
+                                        "Swiggy",
+                                        "Food",
+                                        "INR",
+                                    ],
+                                    [
+                                        "2026-11-26",
+                                        "Monthly salary",
+                                        "65000.00",
+                                        "INCOME",
+                                        "Employer",
+                                        "Salary",
+                                        "INR",
+                                    ],
+                                    [
+                                        "2026-11-27",
+                                        "Cab ride",
+                                        "350.00",
+                                        "EXPENSE",
+                                        "Uber",
+                                        "Transport",
+                                        "INR",
+                                    ],
+                                ].map((row, index) => (
+                                    <tr
+                                        key={index}
+                                        className="border-t"
+                                    >
+                                        {row.map((value, column) => (
+                                            <td
+                                                key={column}
+                                                className="whitespace-nowrap px-3 py-2"
+                                            >
+                                                {value}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <p className="text-xs text-muted-foreground">
+                        <strong>Required:</strong> date,
+                        description, amount, type.
                     </p>
 
                     <p className="text-xs text-muted-foreground">
-                        Dates must use YYYY-MM-DD.
-                        Amounts must be positive.
-                        Transaction type must be INCOME
-                        or EXPENSE. Only INR is supported.
+                        <strong>Optional:</strong> merchant,
+                        category, currency.
                     </p>
 
                     <p className="text-xs text-muted-foreground">
-                        Transactions are not created until
-                        you review and confirm the import.
+                        Dates must use YYYY-MM-DD. Amounts
+                        must be positive. Only INR is supported.
+                    </p>
+
+                    <p className="text-xs text-muted-foreground">
+                        Transactions are not created until you
+                        review and confirm the import.
                     </p>
                 </div>
             </CardContent>

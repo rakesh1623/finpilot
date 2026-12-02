@@ -17,6 +17,7 @@ export interface FinancialOverview {
     expenses: Money;
     netSavings: Money;
     savingsRate: number;
+    cashFlow?: CashFlowSummary;
 }
 
 export interface CategorySpending {
@@ -97,4 +98,19 @@ export interface TrendsQuery {
 
 export interface RecentTransactionsQuery {
     limit: number;
+}
+
+export interface CashFlowBreakdown {
+    nature: string;
+    type: "INCOME" | "EXPENSE";
+    amount: string;
+    transactionCount: number;
+}
+
+export interface CashFlowSummary {
+    currency: string;
+    inflow: string;
+    outflow: string;
+    netCashFlow: string;
+    breakdown: CashFlowBreakdown[];
 }
