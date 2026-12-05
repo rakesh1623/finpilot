@@ -2,6 +2,7 @@ import { Prisma } from "../../../../generated/prisma/index.js";
 
 import { prisma } from "../../../lib/prisma.js";
 import { AppError } from "../../../utils/AppError.js";
+import { getStatementConfirmationPolicy } from "../source/reconciliation-policy.js";
 
 import {
     transactionNatureSchema,
@@ -216,8 +217,19 @@ async function validateReviewCategory(
 async function buildReviewSummary(
     db: Db,
     userId: string,
-    batchId: string
+    batch: {
+        id: string;
+        status: string;
+        totalRows: number;
+        reconciliation: unknown;
+    }
 ) {
+    const batchId = batch.id;
+    const confirmationPolicy = getStatementConfirmationPolicy(
+        batch.reconciliation,
+        batch.totalRows
+    );
+
     const rows = await db.transactionImport.groupBy({
         by: [
             "status",
@@ -328,7 +340,11 @@ async function buildReviewSummary(
             pending === 0 &&
             unresolvedDuplicates === 0,
 
+        confirmationPolicy,
+
         readyForConfirmation:
+            batch.status === "REVIEW" &&
+            confirmationPolicy.allowed &&
             pending === 0 &&
             unresolvedDuplicates === 0 &&
             (approved + excluded) > 0,
@@ -404,7 +420,7 @@ export async function getTransactionReviews(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batchId
+            batch
         );
 
         return {
@@ -416,13 +432,7 @@ export async function getTransactionReviews(
                 reconciliation: batch.reconciliation,
             },
 
-            summary: {
-                ...summary,
-
-                readyForConfirmation:
-                    batch.status === "REVIEW" &&
-                    summary.readyForConfirmation,
-            },
+            summary,
 
             rows: filtered.slice(
                 start,
@@ -674,7 +684,7 @@ export async function reviewTransaction(
     input: ReviewAction
 ) {
     return prisma.$transaction(async (db) => {
-        await getReviewBatch(
+        const batch = await lockReviewBatch(
             db,
             userId,
             batchId
@@ -691,7 +701,7 @@ export async function reviewTransaction(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batchId
+            batch
         );
 
         return {
@@ -710,7 +720,7 @@ export async function bulkReviewTransactions(
     input: BulkReview
 ) {
     return prisma.$transaction(async (db) => {
-        await getReviewBatch(
+        const batch = await lockReviewBatch(
             db,
             userId,
             batchId
@@ -736,7 +746,7 @@ export async function bulkReviewTransactions(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batchId
+            batch
         );
 
         return {

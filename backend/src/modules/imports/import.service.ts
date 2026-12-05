@@ -43,6 +43,8 @@ import {
     confirmStatementImport,
 } from "./confirmation/statement-confirm.service.js";
 
+import { getStatementConfirmationPolicy } from "./source/reconciliation-policy.js";
+
 type DatabaseClient =
     | typeof prisma
     | Prisma.TransactionClient;
@@ -964,6 +966,22 @@ export async function confirmImport(
                     409,
                     "Import is not available for confirmation"
                 );
+            }
+
+            // Enforce the persisted reconciliation report under the batch lock,
+            // before claiming the batch or creating financial records.
+            if (batch.sourceFormat === "BANK_STATEMENT") {
+                const policy = getStatementConfirmationPolicy(
+                    batch.reconciliation,
+                    batch.totalRows
+                );
+
+                if (!policy.allowed) {
+                    throw new AppError(
+                        409,
+                        policy.blockReason ?? "Statement reconciliation blocks confirmation"
+                    );
+                }
             }
 
             // Temporarily prevent unclassified bank statements

@@ -263,6 +263,13 @@ export interface TransactionReviewSummary {
     progressPercentage: number;
     reviewComplete: boolean;
     readyForConfirmation: boolean;
+
+    confirmationPolicy: {
+        allowed: boolean;
+        blockReason: string | null;
+        warning: string | null;
+    };
+
 }
 
 export interface ReviewFilters {

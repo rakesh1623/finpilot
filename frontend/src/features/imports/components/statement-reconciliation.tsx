@@ -189,6 +189,21 @@ export function StatementReconciliation({
                             : "Not independently verified"}
                     </p>
 
+                    {batch.status === "REVIEW" && (
+                        <p className={`rounded-md border p-3 text-sm ${passed
+                                ? "border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                                : partial
+                                    ? "border-amber-500/30 text-amber-700 dark:text-amber-400"
+                                    : "border-red-500/30 text-red-700 dark:text-red-400"
+                            }`}>
+                            {passed
+                                ? "Confirmation requires a valid reconciliation report and completed transaction reviews."
+                                : partial
+                                    ? "Partial reconciliation: verify the source statement. Confirmation is permitted only if the backend validates the report and all reviews are complete."
+                                    : "Confirmation is blocked. Upload a statement with verifiable reconciliation."}
+                        </p>
+                    )}
+
                     {partial && (
                         <p className="text-xs text-muted-foreground">
                             Running balances were checked.
@@ -197,7 +212,7 @@ export function StatementReconciliation({
                         </p>
                     )}
 
-                    {report.errors.map((error, index) => (
+                    {(Array.isArray(report.errors) ? report.errors : []).filter(error => typeof error === "string").map((error, index) => (
                         <p
                             key={index}
                             className="text-sm text-amber-700 dark:text-amber-400"
