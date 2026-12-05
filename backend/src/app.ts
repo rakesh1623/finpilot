@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -25,9 +24,15 @@ const app = express();
 app.use(helmet());
 
 app.use(cors({
-    origin: env.FRONTEND_URL,
+    origin: new URL(env.FRONTEND_URL).origin,
     credentials: true
 }));
+
+// Never allow shared caches to store authenticated financial or auth responses.
+app.use("/api/v1", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+});
 
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());

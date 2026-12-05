@@ -1,89 +1,16 @@
-
-import type {
-    Request,
-    Response,
-    NextFunction,
-} from "express";
-
-import jwt from "jsonwebtoken";
-
-import { env } from "../config/env.js";
+import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
+import { AUTH_COOKIE_NAME } from "../utils/authCookie.js";
+import { readAuthToken } from "../modules/auth/auth-policy.js";
+import { authenticateSession } from "../modules/auth/auth.service.js";
 
-import {
-    AUTH_COOKIE_NAME,
-} from "../utils/authCookie.js";
-
-export function authenticate(
-    req: Request,
-    _res: Response,
-    next: NextFunction
-) {
-    const authorization =
-        req.get("authorization");
-
+export async function authenticate(req: Request, _res: Response, next: NextFunction) {
     let token: string | undefined;
-
-    // Bearer authentication takes priority.
-    if (authorization !== undefined) {
-        if (
-            !authorization.startsWith("Bearer ")
-        ) {
-            return next(
-                new AppError(
-                    401,
-                    "Invalid authorization header"
-                )
-            );
-        }
-
-        token = authorization.slice(7).trim();
-    } else {
-        const cookieToken =
-            req.cookies?.[AUTH_COOKIE_NAME];
-
-        if (typeof cookieToken === "string") {
-            token = cookieToken;
-        }
-    }
-
-    if (!token) {
-        return next(
-            new AppError(
-                401,
-                "Authentication required"
-            )
-        );
-    }
-
+    try { token = readAuthToken(req.get("authorization"), req.cookies?.[AUTH_COOKIE_NAME]); }
+    catch { return next(new AppError(401, "Invalid authorization header")); }
+    if (!token) return next(new AppError(401, "Authentication required"));
     try {
-        const payload = jwt.verify(
-            token,
-            env.JWT_SECRET,
-            {
-                algorithms: ["HS256"],
-            }
-        );
-
-        if (
-            typeof payload === "string" ||
-            typeof payload.sub !== "string" ||
-            !payload.sub
-        ) {
-            throw new Error("Invalid token payload");
-        }
-
-        req.user = {
-            userId: payload.sub,
-        };
-
+        req.user = await authenticateSession(token);
         next();
-    } catch {
-        next(
-            new AppError(
-                401,
-                "Invalid or expired session"
-            )
-        );
-    }
+    } catch (error) { next(error); }
 }

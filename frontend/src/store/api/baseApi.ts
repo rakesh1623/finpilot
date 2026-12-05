@@ -1,4 +1,3 @@
-
 import {
     createApi,
     fetchBaseQuery,
@@ -37,33 +36,18 @@ const baseQueryWithAuth: BaseQueryFn<
     unknown,
     FetchBaseQueryError
 > = async (args, api, extraOptions) => {
-    const result = await baseQuery(
-        args,
-        api,
-        extraOptions
-    );
+    // Capture the auth state before the request. An old request must not log out a newer session.
+    const startedAuth = (api.getState() as { auth: AuthState }).auth;
+    const result = await baseQuery(args, api, extraOptions);
+    const currentAuth = (api.getState() as { auth: AuthState }).auth;
+    const logoutEndpoint = api.endpoint === "logout" || api.endpoint === "logoutAll";
+    const credentialEndpoint = api.endpoint === "login" || api.endpoint === "register";
 
-    const excludedEndpoints = [
-        "login",
-        "register",
-        "getMe",
-        "logout",
-    ];
-
-    if (
-        result.error?.status === 401 &&
-        !excludedEndpoints.includes(api.endpoint)
-    ) {
-        const state = api.getState() as {
-            auth: AuthState;
-        };
-
-        if (state.auth.isAuthenticated) {
+    if (startedAuth === currentAuth) {
+        if ((logoutEndpoint && !result.error) ||
+            (result.error?.status === 401 && !credentialEndpoint && !logoutEndpoint && currentAuth.isAuthenticated)) {
             api.dispatch(logout());
-
-            api.dispatch(
-                baseApi.util.resetApiState()
-            );
+            api.dispatch(baseApi.util.resetApiState());
         }
     }
 

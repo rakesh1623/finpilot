@@ -1,4 +1,3 @@
-
 import {
     baseApi,
 } from "@/store/api/baseApi";
@@ -49,6 +48,13 @@ export const authApi =
                 keepUnusedDataFor: 0,
             }),
 
+            logoutAll: builder.mutation<
+                { success: boolean; message: string },
+                void
+            >({
+                query: () => ({ url: "/auth/logout-all", method: "POST" }),
+            }),
+
             logout: builder.mutation<
                 { success: boolean; message: string },
                 void
@@ -67,4 +73,5 @@ export const {
     useGetMeQuery,
     useLazyGetMeQuery,
     useLogoutMutation,
+    useLogoutAllMutation,
 } = authApi;
