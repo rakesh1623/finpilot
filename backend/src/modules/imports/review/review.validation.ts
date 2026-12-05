@@ -78,6 +78,9 @@ export const reviewChangesSchema = z.object({
     paymentMethod: paymentMethodSchema.optional(),
 }).strict();
 
+// Every persisted review is a complete, strictly allowlisted effective snapshot.
+export const storedReviewDataSchema = reviewChangesSchema.required();
+
 export const reviewActionSchema = z.object({
     action: z.enum([
         "SAVE",

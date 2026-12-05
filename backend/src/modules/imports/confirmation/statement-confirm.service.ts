@@ -12,9 +12,11 @@ import {
     normalizedImportRowSchema,
 } from "../import.validation.js";
 
-import {
-    getEffectiveData,
-} from "../review/review.service.js";
+import { storedReviewDataSchema } from "../review/review.validation.js";
+import { requireStatementIntegrity } from "../source/statement-integrity.service.js";
+import { getStatementConfirmationPolicy } from "../source/reconciliation-policy.js";
+import { findFallbackMatches, hasNewFallbackCandidate } from "../source/fallback-duplicate.js";
+import { loadFallbackIndex, lockStatementAccount } from "../source/fallback-duplicate.service.js";
 
 type Db = Prisma.TransactionClient;
 
@@ -46,17 +48,27 @@ export async function confirmStatementImport(
         );
     }
 
-    const pendingRows =
+    // Defense in depth: this service also enforces reconciliation independently.
+    const policy = getStatementConfirmationPolicy(batch.reconciliation, batch.totalRows);
+    if (!policy.allowed) {
+        throw new AppError(409, policy.blockReason ?? "Statement reconciliation blocks confirmation");
+    }
+
+    const sourceRows =
         await tx.transactionImport.findMany({
             where: {
                 importBatchId: batchId,
                 importBatch: { userId },
-                status: "PENDING",
             },
             orderBy: {
                 rowNumber: "asc",
             },
         });
+
+    // Verify ALL source rows (including rejected, excluded-in-review and exact duplicates)
+    // before any financial insertion or final row-status change.
+    requireStatementIntegrity(batch, sourceRows);
+    const pendingRows = sourceRows.filter(row => row.status === "PENDING");
 
     // 1. Verify review completion.
 
@@ -137,7 +149,11 @@ export async function confirmStatementImport(
 
         const original = result.data;
 
-        const reviewed = getEffectiveData(row);
+        const reviewedResult = storedReviewDataSchema.safeParse(row.reviewedData);
+        if (!reviewedResult.success) {
+            throw new AppError(409, `Invalid stored review data in row ${row.rowNumber}. Review the transaction again.`);
+        }
+        const reviewed = reviewedResult.data;
 
         if (reviewed.nature === "UNKNOWN") {
             throw new AppError(
@@ -204,6 +220,11 @@ export async function confirmStatementImport(
         };
     });
 
+    // The batch lock is already held. Serialize different batches for the same account
+    // before reading confirmed candidates. The caller uses READ COMMITTED.
+    await lockStatementAccount(tx, userId, batch.sourceAccountId);
+    const historicalFallbackIndex = await loadFallbackIndex(tx, userId, batch.sourceAccountId);
+
     // 6. Collect strong source fingerprints.
 
     const sourceFingerprints = [
@@ -269,6 +290,18 @@ export async function confirmStatementImport(
         ) {
             duplicateIds.push(row.id);
             continue;
+        }
+
+        const fallbackMatches = findFallbackMatches({
+            sourceAccountId: batch.sourceAccountId,
+            sourceFingerprint,
+            sourceMetadata: row.sourceMetadata,
+        }, historicalFallbackIndex);
+
+        // KEEP acknowledges only the candidate set known when this statement was sealed.
+        // Do not mutate signed fields or silently skip a weak match.
+        if (hasNewFallbackCandidate(row.rawData, fallbackMatches)) {
+            throw new AppError(409, `New possible duplicate found in row ${row.rowNumber} since upload. No transactions were imported. Cancel this batch and re-upload the original statement to review the new match.`);
         }
 
         candidates.push({

@@ -160,6 +160,8 @@ export function TransactionReviewCentre({
 
     const rows = data?.rows ?? [];
     const summary = data?.summary;
+    const confirmationPolicy = summary?.confirmationPolicy;
+    const confirmationBlocked = confirmationPolicy?.allowed !== true;
 
     const busy =
         parentBusy ||
@@ -181,6 +183,7 @@ export function TransactionReviewCentre({
         !busy &&
         !query.isError &&
         editing === null &&
+        !confirmationBlocked &&
         summary?.readyForConfirmation === true;
 
     async function handleConfirmStatement() {
@@ -968,14 +971,7 @@ export function TransactionReviewCentre({
 
                                         <Button
                                             size="sm"
-                                            disabled={
-                                                busy ||
-                                                row.effectiveData.nature === "UNKNOWN" ||
-                                                (
-                                                    row.duplicateMatch === "POSSIBLE" &&
-                                                    row.duplicateResolution !== "KEEP"
-                                                )
-                                            }
+                                            disabled={busy || !isReadyToApprove(row)}
                                             onClick={() =>
                                                 performAction(row, "APPROVE")
                                             }
@@ -1045,14 +1041,26 @@ export function TransactionReviewCentre({
                                 : `${summary.pending} transactions remaining`}
                         </p>
 
+                        {confirmationBlocked ? (
+                            <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-400">
+                                {confirmationPolicy?.blockReason ?? "Confirmation policy is unavailable. Refresh reviews before confirming."}
+                            </p>
+                        ) : confirmationPolicy?.warning ? (
+                            <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-400">
+                                {confirmationPolicy.warning}
+                            </p>
+                        ) : null}
+
                         <p className="text-sm text-muted-foreground">
-                            {editing
-                                ? "Save or cancel your current edit before confirming."
-                                : summary.readyForConfirmation
-                                    ? "Your reviewed transactions are ready for confirmation."
-                                    : summary.reviewComplete
-                                        ? "There are no approved or excluded rows to finalize."
-                                        : "Complete the required reviews and resolve possible duplicates before importing."}
+                            {confirmationBlocked
+                                ? "Confirmation is blocked by a statement validation check. Your existing review progress is preserved."
+                                : editing
+                                    ? "Save or cancel your current edit before confirming."
+                                    : summary.readyForConfirmation
+                                        ? "Your reviewed transactions are ready for confirmation."
+                                        : summary.reviewComplete
+                                            ? "There are no approved or excluded rows to finalize."
+                                            : "Complete the required reviews and resolve possible duplicates before importing."}
                         </p>
 
                         <Button
@@ -1075,7 +1083,7 @@ export function TransactionReviewCentre({
                             if (!busy) setConfirmOpen(open);
                         }}
                         title="Confirm bank statement import?"
-                        description={`Up to ${summary.approved} approved transactions will be added to your financial records. ${summary.excluded} excluded, ${summary.exactDuplicates} exact duplicate and ${summary.rejected} rejected rows will be skipped. Final duplicate checks may reduce the imported count. This action cannot be undone as a single batch.`}
+                        description={`${confirmationPolicy?.warning ? `${confirmationPolicy.warning} ` : ""}Up to ${summary.approved} approved transactions will be added to your financial records. ${summary.excluded} excluded, ${summary.exactDuplicates} exact duplicate and ${summary.rejected} rejected rows will be skipped. Final duplicate checks may reduce the imported count. This action cannot be undone as a single batch.`}
                         confirmLabel={summary.approved === 0 ? "Finalize statement" : "Confirm import"}
                         isLoading={busy}
                         onConfirm={handleConfirmStatement}

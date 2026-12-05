@@ -2,11 +2,14 @@ import { Prisma } from "../../../../generated/prisma/index.js";
 
 import { prisma } from "../../../lib/prisma.js";
 import { AppError } from "../../../utils/AppError.js";
-import { getStatementConfirmationPolicy } from "../source/reconciliation-policy.js";
+import { getStatementConfirmationPolicy, type StatementConfirmationPolicy } from "../source/reconciliation-policy.js";
+import { getStatementIntegrityPolicy, requireStatementIntegrity } from "../source/statement-integrity.service.js";
 
 import {
     transactionNatureSchema,
     paymentMethodSchema,
+    reviewActionSchema,
+    storedReviewDataSchema,
     type ReviewQuery,
     type ReviewAction,
     type BulkReview,
@@ -217,18 +220,18 @@ async function validateReviewCategory(
 async function buildReviewSummary(
     db: Db,
     userId: string,
-    batch: {
-        id: string;
-        status: string;
-        totalRows: number;
-        reconciliation: unknown;
-    }
+    batch: Prisma.ImportBatchGetPayload<{}>,
+    integrityPolicy: StatementConfirmationPolicy | null
 ) {
     const batchId = batch.id;
-    const confirmationPolicy = getStatementConfirmationPolicy(
+    const reconciliationPolicy = getStatementConfirmationPolicy(
         batch.reconciliation,
         batch.totalRows
     );
+    // Completed rows have changed status intentionally; never reverify their staging seal.
+    const confirmationPolicy = batch.status === "REVIEW" && integrityPolicy?.allowed === false
+        ? integrityPolicy
+        : reconciliationPolicy;
 
     const rows = await db.transactionImport.groupBy({
         by: [
@@ -420,7 +423,8 @@ export async function getTransactionReviews(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batch
+            batch,
+            batch.status === "REVIEW" ? getStatementIntegrityPolicy(batch, rows) : null
         );
 
         return {
@@ -463,6 +467,7 @@ async function applyReviewAction(
     rowId: string,
     input: ReviewAction
 ) {
+    input = reviewActionSchema.parse(input);
     const row = await db.transactionImport.findFirst({
         where: {
             id: rowId,
@@ -520,10 +525,14 @@ async function applyReviewAction(
         );
     }
 
-    const effectiveData = {
+    const effectiveResult = storedReviewDataSchema.safeParse({
         ...getEffectiveData(row),
         ...input.changes,
-    };
+    });
+    if (!effectiveResult.success) {
+        throw new AppError(409, "Invalid effective review data. Correct the transaction and retry.");
+    }
+    const effectiveData = effectiveResult.data;
 
     const normalized = asObject(row.normalizedData);
 
@@ -690,6 +699,11 @@ export async function reviewTransaction(
             batchId
         );
 
+        const sourceRows = await db.transactionImport.findMany({
+            where: { importBatchId: batchId, importBatch: { userId } },
+        });
+        const integrityPolicy = requireStatementIntegrity(batch, sourceRows);
+
         const row = await applyReviewAction(
             db,
             userId,
@@ -701,7 +715,8 @@ export async function reviewTransaction(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batch
+            batch,
+            integrityPolicy
         );
 
         return {
@@ -726,6 +741,11 @@ export async function bulkReviewTransactions(
             batchId
         );
 
+        const sourceRows = await db.transactionImport.findMany({
+            where: { importBatchId: batchId, importBatch: { userId } },
+        });
+        const integrityPolicy = requireStatementIntegrity(batch, sourceRows);
+
         const updatedRows = [];
 
         for (const item of input.rows) {
@@ -746,7 +766,8 @@ export async function bulkReviewTransactions(
         const summary = await buildReviewSummary(
             db,
             userId,
-            batch
+            batch,
+            integrityPolicy
         );
 
         return {

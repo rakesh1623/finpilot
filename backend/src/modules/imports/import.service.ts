@@ -45,6 +45,10 @@ import {
 
 import { getStatementConfirmationPolicy } from "./source/reconciliation-policy.js";
 
+import { sealNewStatement } from "./source/statement-integrity.service.js";
+import { buildFallbackIndex, findFallbackMatches, encodeFallbackCandidates, getFallbackIdentity } from "./source/fallback-duplicate.js";
+import { loadFallbackIndex } from "./source/fallback-duplicate.service.js";
+
 type DatabaseClient =
     | typeof prisma
     | Prisma.TransactionClient;
@@ -390,6 +394,18 @@ export async function prepareImport(
 
 
 
+    const sourceAccountId = document.accountIdentity?.sourceAccountId ?? null;
+    const historicalFallbackIndex = isBankStatement
+        ? await loadFallbackIndex(prisma, userId, sourceAccountId)
+        : buildFallbackIndex([]);
+    const stagedFallbackIndex = isBankStatement
+        ? buildFallbackIndex(preparedRows.filter(row => row.status !== "REJECTED").map(row => ({
+            id: String(row.rowNumber), sourceAccountId,
+            sourceFingerprint: row.sourceFingerprint ?? null,
+            sourceMetadata: row.sourceMetadata,
+        })))
+        : buildFallbackIndex([]);
+
     const seenFingerprints = new Set<string>();
 
     for (const row of preparedRows) {
@@ -400,6 +416,15 @@ export async function prepareImport(
         if (isBankStatement) {
             const sourceKey =
                 row.sourceFingerprint;
+
+            const source = { sourceAccountId, sourceFingerprint: sourceKey ?? null, sourceMetadata: row.sourceMetadata };
+            const historicalMatches = findFallbackMatches(source, historicalFallbackIndex);
+            const stagedMatches = findFallbackMatches(source, stagedFallbackIndex, String(row.rowNumber));
+            // Bind the set of candidates known at upload time into the existing HMAC snapshot.
+            row.rawData = {
+                ...(row.rawData as Record<string, string>),
+                fallbackCandidateIds: encodeFallbackCandidates(historicalMatches.map(match => match.id)),
+            };
 
             // Identical source identities appearing
             // more than once in the same statement
@@ -434,6 +459,14 @@ export async function prepareImport(
                 continue;
             }
 
+            if (historicalMatches.length || stagedMatches.length) {
+                row.duplicateMatch = "POSSIBLE";
+                const narrationCount = historicalMatches.filter(match => match.narrationMatches).length;
+                row.errorMessage = `Secondary match: ${historicalMatches.length} existing transaction(s) (${narrationCount} with matching narration), ${stagedMatches.length} other row(s) in this statement. Compare the original date, amount, direction and running balance (${row.sourceMetadata?.balance ?? "unavailable"}) before keeping or excluding.`;
+                seenFingerprints.add(row.fingerprint);
+                continue;
+            }
+
             // Legacy matches are possible duplicates,
             // not definitive bank transaction identity.
             if (
@@ -448,7 +481,11 @@ export async function prepareImport(
                 row.duplicateMatch = "POSSIBLE";
 
                 row.errorMessage =
-                    "Source identity or possible duplicate requires review";
+                    !sourceKey
+                        ? (getFallbackIdentity(source)
+                            ? "No reliable bank reference. No secondary match was found; verify this transaction before keeping it."
+                            : "Insufficient source identity or running balance for secondary matching. Verify this transaction manually before keeping it.")
+                        : "Legacy transaction similarity requires review";
             }
 
             seenFingerprints.add(
@@ -490,8 +527,27 @@ export async function prepareImport(
     }
 
 
+    // Seal the original staged rows after duplicate classification, before persistence.
+    const batchId = randomUUID();
+    const sourceIntegritySeal = isBankStatement
+        ? sealNewStatement({
+            id: batchId,
+            userId,
+            totalRows: preparedRows.length,
+            sourceFormat: document.sourceFormat,
+            documentType: document.documentType,
+            sourceBank: document.bank,
+            sourceAccountId: document.accountIdentity?.sourceAccountId ?? null,
+            sourceAccountLast4: document.accountIdentity?.last4 ?? null,
+            fileHash: document.fileHash,
+            reconciliation: document.reconciliation,
+        }, preparedRows)
+        : null;
+
     const batch = await prisma.importBatch.create({
         data: {
+            id: batchId,
+            sourceIntegritySeal,
             userId,
             filename,
             status: "REVIEW",
@@ -970,6 +1026,10 @@ export async function confirmImport(
 
             // Enforce the persisted reconciliation report under the batch lock,
             // before claiming the batch or creating financial records.
+            if (batch.sourceIntegritySeal && batch.sourceFormat !== "BANK_STATEMENT") {
+                throw new AppError(409, "Statement source format does not match its integrity seal");
+            }
+
             if (batch.sourceFormat === "BANK_STATEMENT") {
                 const policy = getStatementConfirmationPolicy(
                     batch.reconciliation,
@@ -1263,6 +1323,7 @@ export async function confirmImport(
         },
 
         {
+            isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
             maxWait: 10000,
             timeout: 60000,
         }

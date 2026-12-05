@@ -196,8 +196,9 @@ model ImportBatch {
   sourceAccountId    String?
   sourceAccountLast4 String?
 
-  fileHash       String?
-  reconciliation Json?
+  fileHash            String?
+  reconciliation      Json?
+  sourceIntegritySeal String?
 
   user User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   rows TransactionImport[]
