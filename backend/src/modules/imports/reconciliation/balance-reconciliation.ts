@@ -2,6 +2,10 @@
 import {
     AppError,
 } from "../../../utils/AppError.js";
+import {
+    toPaise as exactToPaise,
+    formatPaise as exactFormatPaise,
+} from "../../../utils/financial-math.js";
 
 import {
     normalizeAmount,
@@ -35,31 +39,16 @@ export function toPaise(
         );
     }
 
-    const paise = BigInt(
-        normalized.replace(".", "")
-    );
-
-    return negative
-        ? -paise
-        : paise;
+    // Keep the existing bank-specific normalizer and public error contract.
+    try {
+        return exactToPaise(negative ? `-${normalized}` : normalized);
+    } catch {
+        throw new AppError(422, "Invalid amount encountered during statement reconciliation");
+    }
 }
 
-export function formatPaise(
-    value: bigint
-): string {
-    const negative = value < 0n;
-
-    const absolute = negative
-        ? -value
-        : value;
-
-    const whole = absolute / 100n;
-
-    const fractional = String(
-        absolute % 100n
-    ).padStart(2, "0");
-
-    return `${negative ? "-" : ""}${whole}.${fractional}`;
+export function formatPaise(value: bigint): string {
+    return exactFormatPaise(value);
 }
 
 export function reconcileStatement(

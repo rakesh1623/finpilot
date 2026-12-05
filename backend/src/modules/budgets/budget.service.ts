@@ -6,6 +6,7 @@ import {
 
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import { budgetMetrics, money } from "../../utils/financial-math.js";
 import {
     REGULAR_EXPENSE_SCOPE,
 } from "../analytics/financial-scope.js";
@@ -36,7 +37,7 @@ async function validateExpenseCategory(
     const category = await prisma.category.findFirst({
         where: {
             id: categoryId,
-            ...REGULAR_EXPENSE_SCOPE,
+            type: "EXPENSE",
             OR: [{ userId }, { userId: null }],
         },
         select: { id: true },
@@ -74,28 +75,11 @@ async function calculateBudgetUsage(
         },
     });
 
-    const spent = result._sum.amount ?? new Prisma.Decimal(0);
-    const limit = budget.monthlyLimit;
-
-    const remaining = limit.minus(spent);
-    const percentageUsed = spent.div(limit).mul(100);
-
-    let status: "ON_TRACK" | "WARNING" | "EXCEEDED";
-
-    if (spent.greaterThan(limit)) {
-        status = "EXCEEDED";
-    } else if (percentageUsed.greaterThanOrEqualTo(80)) {
-        status = "WARNING";
-    } else {
-        status = "ON_TRACK";
-    }
-
+    const spent = result._sum.amount ?? "0.00";
     return {
         ...budget,
-        spent: spent.toFixed(2),
-        remaining: remaining.toFixed(2),
-        percentageUsed: Number(percentageUsed.toFixed(2)),
-        status,
+        monthlyLimit: money(budget.monthlyLimit),
+        ...budgetMetrics(spent, budget.monthlyLimit),
     };
 }
 

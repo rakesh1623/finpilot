@@ -1,11 +1,14 @@
 
 import { Prisma } from "../../../generated/prisma/index.js";
 import { prisma } from "../../lib/prisma.js";
+import { REGULAR_EXPENSE_SCOPE } from "../analytics/financial-scope.js";
 import {
-    REGULAR_FINANCIAL_SCOPE,
-    REGULAR_EXPENSE_SCOPE,
-    REGULAR_INCOME_SCOPE,
-} from "../analytics/financial-scope.js";
+    money, sumMoney, subtractMoney, averageMoney,
+    percentage, percentageChange, isAtLeastPercent,
+} from "../../utils/financial-math.js";
+import {
+    compareMoney, compareAbsoluteMoney, summarizeFinancialGroups,
+} from "../../utils/financial-summary.js";
 import {
     getCategoryBreakdown,
     getMonthlyTrends,
@@ -17,12 +20,8 @@ type Period = {
     year: number;
 };
 
-const ZERO = new Prisma.Decimal(0);
+const ZERO = "0.00";
 const CURRENCY = "INR";
-
-function money(value: Prisma.Decimal) {
-    return value.toFixed(2);
-}
 
 function monthRange(year: number, month: number) {
     return {
@@ -30,24 +29,6 @@ function monthRange(year: number, month: number) {
         lt: new Date(Date.UTC(year, month, 1)),
     };
 }
-
-function percentageChange(
-    previous: Prisma.Decimal,
-    current: Prisma.Decimal
-): number | null {
-    if (previous.isZero()) {
-        return current.isZero() ? 0 : null;
-    }
-
-    return Number(
-        current
-            .minus(previous)
-            .div(previous.abs())
-            .mul(100)
-            .toFixed(2)
-    );
-}
-
 
 export async function compareMonthlySpending(
     userId: string,
@@ -73,22 +54,22 @@ export async function compareMonthlySpending(
         getCategoryBreakdown(userId, targetPeriod),
     ]);
 
-    const previous = new Prisma.Decimal(base.totalExpenses);
-    const current = new Prisma.Decimal(target.totalExpenses);
+    const previous = base.totalExpenses;
+    const current = target.totalExpenses;
 
     const categories = new Map<
         string | null,
         {
             categoryName: string;
-            previous: Prisma.Decimal;
-            current: Prisma.Decimal;
+            previous: string;
+            current: string;
         }
     >();
 
     for (const item of base.categories) {
         categories.set(item.categoryId, {
             categoryName: item.categoryName,
-            previous: new Prisma.Decimal(item.amount),
+            previous: item.amount,
             current: ZERO,
         });
     }
@@ -97,12 +78,12 @@ export async function compareMonthlySpending(
         const existing = categories.get(item.categoryId);
 
         if (existing) {
-            existing.current = new Prisma.Decimal(item.amount);
+            existing.current = item.amount;
         } else {
             categories.set(item.categoryId, {
                 categoryName: item.categoryName,
                 previous: ZERO,
-                current: new Prisma.Decimal(item.amount),
+                current: item.amount,
             });
         }
     }
@@ -114,22 +95,14 @@ export async function compareMonthlySpending(
         categoryName: item.categoryName,
         previousSpending: money(item.previous),
         currentSpending: money(item.current),
-        difference: money(
-            item.current.minus(item.previous)
-        ),
+        difference: subtractMoney(item.current, item.previous),
         percentageChange: percentageChange(
             item.previous,
             item.current
         ),
     }));
 
-    categoryChanges.sort((a, b) =>
-        new Prisma.Decimal(b.difference)
-            .abs()
-            .comparedTo(
-                new Prisma.Decimal(a.difference).abs()
-            )
-    );
+    categoryChanges.sort((a, b) => compareAbsoluteMoney(b.difference, a.difference));
 
     return {
         currency: CURRENCY,
@@ -137,11 +110,11 @@ export async function compareMonthlySpending(
         targetPeriod,
         previousExpenses: money(previous),
         currentExpenses: money(current),
-        difference: money(current.minus(previous)),
+        difference: subtractMoney(current, previous),
         percentageChange: percentageChange(previous, current),
-        direction: current.greaterThan(previous)
+        direction: compareMoney(current, previous) > 0
             ? "INCREASED"
-            : current.lessThan(previous)
+            : compareMoney(current, previous) < 0
                 ? "DECREASED"
                 : "UNCHANGED",
         categoryChanges,
@@ -155,31 +128,15 @@ export async function getSpendingTrends(
 ) {
     const result = await getMonthlyTrends(userId, input);
 
-    const monthlyExpenses = result.months.map(
-        (item) => new Prisma.Decimal(item.expenses)
-    );
-
-    const totalExpenses = monthlyExpenses.reduce(
-        (sum, value) => sum.plus(value),
-        ZERO
-    );
-
-    const averageExpenses = totalExpenses.div(
-        monthlyExpenses.length
-    );
-
+    if (result.months.length === 0) throw new Error("Expected at least one month");
+    const monthlyExpenses = result.months.map(item => item.expenses);
+    const totalExpenses = sumMoney(monthlyExpenses);
+    const averageExpenses = averageMoney(monthlyExpenses)!;
     const first = monthlyExpenses[0] ?? ZERO;
-
-    const last =
-        monthlyExpenses[monthlyExpenses.length - 1] ?? ZERO;
-
+    const last = monthlyExpenses[monthlyExpenses.length - 1] ?? ZERO;
     const highestSpendingMonth = result.months.reduce(
-        (highest, current) =>
-            new Prisma.Decimal(current.expenses).greaterThan(
-                new Prisma.Decimal(highest.expenses)
-            )
-                ? current
-                : highest
+        (highest, current) => compareMoney(current.expenses, highest.expenses) > 0
+            ? current : highest
     );
 
     const monthlyChanges = result.months.map(
@@ -198,7 +155,7 @@ export async function getSpendingTrends(
     return {
         currency: CURRENCY,
         totalExpenses: money(totalExpenses),
-        averageMonthlyExpenses: money(averageExpenses),
+        averageMonthlyExpenses: averageExpenses,
         overallPercentageChange: percentageChange(first, last),
         highestSpendingMonth,
         months: monthlyChanges,
@@ -329,43 +286,10 @@ export async function searchFinancialTransactions(
                 _sum: { amount: true },
                 _count: { _all: true },
             }),
-        ]);
+        ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
-    let totalInflow = new Prisma.Decimal(0);
-    let totalOutflow = new Prisma.Decimal(0);
-
-    let regularIncome = new Prisma.Decimal(0);
-    let regularExpenses = new Prisma.Decimal(0);
-
-    const natureBreakdown = summary.map((item) => {
-        const amount = item._sum.amount ?? ZERO;
-
-        if (item.type === "INCOME") {
-            totalInflow = totalInflow.plus(amount);
-
-            if (item.nature === "REGULAR") {
-                regularIncome = regularIncome.plus(amount);
-            }
-        } else {
-            totalOutflow = totalOutflow.plus(amount);
-
-            if (item.nature === "REGULAR") {
-                regularExpenses = regularExpenses.plus(amount);
-            }
-        }
-
-        return {
-            nature: item.nature,
-            type: item.type,
-            amount: money(amount),
-            transactionCount: item._count._all,
-        };
-    });
-
-    const totalMatches = summary.reduce(
-        (sum, item) => sum + item._count._all,
-        0
-    );
+    const totals = summarizeFinancialGroups(summary);
+    const totalMatches = totals.transactionCount;
 
     return {
         currency: CURRENCY,
@@ -377,21 +301,19 @@ export async function searchFinancialTransactions(
         hasMore: totalMatches > transactions.length,
 
         // Preserve existing response fields
-        totalIncome: money(totalInflow),
-        totalExpenses: money(totalOutflow),
+        totalIncome: totals.inflow,
+        totalExpenses: totals.outflow,
 
         // NEW: Explicit financial terminology
-        totalInflow: money(totalInflow),
-        totalOutflow: money(totalOutflow),
+        totalInflow: totals.inflow,
+        totalOutflow: totals.outflow,
 
-        regularIncome: money(regularIncome),
-        regularExpenses: money(regularExpenses),
+        regularIncome: totals.regularIncome,
+        regularExpenses: totals.regularExpenses,
 
-        netCashFlow: money(
-            totalInflow.minus(totalOutflow)
-        ),
+        netCashFlow: totals.netCashFlow,
 
-        natureBreakdown,
+        natureBreakdown: totals.breakdown,
 
         transactions: transactions.map((item) => ({
             ...item,
@@ -440,10 +362,7 @@ export async function getTopExpenses(
         },
     });
 
-    const total = transactions.reduce(
-        (sum, item) => sum.plus(item.amount),
-        ZERO
-    );
+    const total = sumMoney(transactions.map(item => item.amount));
 
     return {
         currency: CURRENCY,
@@ -479,21 +398,18 @@ export async function getBudgetRecommendations(
     const recommendations = [];
 
     for (const budget of budgetData.budgets) {
-        const spent = new Prisma.Decimal(budget.spent);
-        const limit = new Prisma.Decimal(budget.monthlyLimit);
-
-        if (spent.greaterThan(limit)) {
+        if (budget.status === "EXCEEDED") {
             recommendations.push({
                 priority: "HIGH",
                 type: "BUDGET_EXCEEDED",
                 category: budget.category.name,
                 monthlyLimit: budget.monthlyLimit,
                 spent: budget.spent,
-                exceededBy: money(spent.minus(limit)),
+                exceededBy: subtractMoney(budget.spent, budget.monthlyLimit),
                 recommendation:
                     "Review remaining discretionary spending in this category.",
             });
-        } else if (budget.percentageUsed >= 80) {
+        } else if (budget.status === "WARNING") {
             recommendations.push({
                 priority: "MEDIUM",
                 type: "BUDGET_WARNING",
@@ -516,7 +432,8 @@ export async function getBudgetRecommendations(
         if (
             category.categoryId &&
             !budgetedCategoryIds.has(category.categoryId) &&
-            category.percentage >= 10
+            compareMoney(categoryData.totalExpenses, ZERO) > 0 &&
+            isAtLeastPercent(category.amount, categoryData.totalExpenses, 10)
         ) {
             recommendations.push({
                 priority: "LOW",
@@ -557,68 +474,35 @@ export async function getSavingsAnalysis(
 ) {
     const result = await getMonthlyTrends(userId, input);
 
-    let totalIncome = new Prisma.Decimal(0);
-    let totalExpenses = new Prisma.Decimal(0);
-
-    const months = result.months.map((item) => {
-        const income = new Prisma.Decimal(item.income);
-        const expenses = new Prisma.Decimal(item.expenses);
-        const savings = income.minus(expenses);
-
-        totalIncome = totalIncome.plus(income);
-        totalExpenses = totalExpenses.plus(expenses);
-
+    if (result.months.length === 0) throw new Error("Expected at least one month");
+    const months = result.months.map(item => {
+        const savings = subtractMoney(item.income, item.expenses);
         return {
             ...item,
-            netSavings: money(savings),
-            savingsRate: income.isZero()
-                ? null
-                : Number(
-                    savings.div(income).mul(100).toFixed(2)
-                ),
+            netSavings: savings,
+            savingsRate: percentage(savings, item.income),
         };
     });
 
-    const totalSavings = totalIncome.minus(totalExpenses);
-
+    const totalIncome = sumMoney(months.map(item => item.income));
+    const totalExpenses = sumMoney(months.map(item => item.expenses));
+    const totalSavings = subtractMoney(totalIncome, totalExpenses);
     const bestSavingsMonth = months.reduce(
-        (best, current) =>
-            new Prisma.Decimal(current.netSavings).greaterThan(
-                new Prisma.Decimal(best.netSavings)
-            )
-                ? current
-                : best
+        (best, current) => compareMoney(current.netSavings, best.netSavings) > 0
+            ? current : best
     );
-
-    const firstSavings = new Prisma.Decimal(
-        months[0].netSavings
-    );
-
-    const latestSavings = new Prisma.Decimal(
-        months[months.length - 1].netSavings
-    );
+    const firstSavings = months[0]?.netSavings ?? ZERO;
+    const latestSavings = months[months.length - 1]?.netSavings ?? ZERO;
 
     return {
         currency: CURRENCY,
-        totalIncome: money(totalIncome),
-        totalExpenses: money(totalExpenses),
-        totalSavings: money(totalSavings),
-        averageMonthlySavings: money(
-            totalSavings.div(months.length)
-        ),
-        overallSavingsRate: totalIncome.isZero()
-            ? null
-            : Number(
-                totalSavings
-                    .div(totalIncome)
-                    .mul(100)
-                    .toFixed(2)
-            ),
-        savingsDifference: money(
-            latestSavings.minus(firstSavings)
-        ),
+        totalIncome,
+        totalExpenses,
+        totalSavings,
+        averageMonthlySavings: averageMoney(months.map(item => item.netSavings))!,
+        overallSavingsRate: percentage(totalSavings, totalIncome),
+        savingsDifference: subtractMoney(latestSavings, firstSavings),
         bestSavingsMonth,
         months,
     };
 }
-

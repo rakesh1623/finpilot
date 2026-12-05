@@ -1,5 +1,9 @@
 
-import { Prisma } from "../../../generated/prisma/index.js";
+import {
+    money, percentage, sumMoney, subtractMoney,
+    toPaise, formatPaise, budgetMetrics,
+} from "../../utils/financial-math.js";
+import { compareMoney } from "../../utils/financial-summary.js";
 import { prisma } from "../../lib/prisma.js";
 import {
     REGULAR_FINANCIAL_SCOPE,
@@ -15,7 +19,7 @@ type Period = {
     year: number;
 };
 
-const ZERO = new Prisma.Decimal(0);
+const ZERO = "0.00";
 const CURRENCY = "INR";
 
 function monthRange(year: number, month: number) {
@@ -24,22 +28,6 @@ function monthRange(year: number, month: number) {
         lt: new Date(Date.UTC(year, month, 1)),
     };
 }
-
-function money(value: Prisma.Decimal | null | undefined) {
-    return (value ?? ZERO).toFixed(2);
-}
-
-function percentage(
-    numerator: Prisma.Decimal,
-    denominator: Prisma.Decimal
-) {
-    if (denominator.isZero()) return 0;
-
-    return Number(
-        numerator.div(denominator).mul(100).toFixed(2)
-    );
-}
-
 
 export async function getOverview(
     userId: string,
@@ -50,45 +38,24 @@ export async function getOverview(
         period.month
     );
 
-    const [totals, cashFlow] = await Promise.all([
-        prisma.transaction.groupBy({
-            by: ["type"],
-            where: {
-                userId,
-                currency: CURRENCY,
-
-                ...REGULAR_FINANCIAL_SCOPE,
-
-                transactionDate: range,
-            },
-            _sum: { amount: true },
-        }),
-
-        getCashFlowSummary(
-            userId,
-            range.gte,
-            range.lt
-        ),
-    ]);
-
-    const income = totals.find(
-        t => t.type === "INCOME"
-    )?._sum.amount ?? ZERO;
-
-    const expenses = totals.find(
-        t => t.type === "EXPENSE"
-    )?._sum.amount ?? ZERO;
-
-    const netSavings = income.minus(expenses);
+    // One grouped query gives ordinary totals and cash flow from the same snapshot.
+    const cashFlow = await getCashFlowSummary(userId, range.gte, range.lt);
+    const income = cashFlow.breakdown.find(
+        row => row.nature === "REGULAR" && row.type === "INCOME"
+    )?.amount ?? ZERO;
+    const expenses = cashFlow.breakdown.find(
+        row => row.nature === "REGULAR" && row.type === "EXPENSE"
+    )?.amount ?? ZERO;
+    const netSavings = subtractMoney(income, expenses);
 
     return {
         period,
         currency: CURRENCY,
-        income: money(income),
-        expenses: money(expenses),
-        netSavings: money(netSavings),
-        savingsRate: percentage(netSavings, income),
-
+        income,
+        expenses,
+        netSavings,
+        // Preserve the existing dashboard number contract for zero income.
+        savingsRate: percentage(netSavings, income) ?? 0,
         cashFlow,
     };
 }
@@ -125,10 +92,7 @@ export async function getCategoryBreakdown(
         categories.map(c => [c.id, c.name])
     );
 
-    const total = grouped.reduce(
-        (sum, row) => sum.plus(row._sum.amount ?? ZERO),
-        ZERO
-    );
+    const total = sumMoney(grouped.map(row => row._sum.amount ?? ZERO));
 
     const breakdown = grouped.map(row => {
         const amount = row._sum.amount ?? ZERO;
@@ -140,12 +104,12 @@ export async function getCategoryBreakdown(
                 : "Uncategorized",
             amount: money(amount),
             transactionCount: row._count._all,
-            percentage: percentage(amount, total),
+            percentage: percentage(amount, total) ?? 0,
         };
     });
 
     breakdown.sort(
-        (a, b) => Number(b.amount) - Number(a.amount)
+        (a, b) => compareMoney(b.amount, a.amount)
     );
 
     return {
@@ -191,8 +155,8 @@ export async function getMonthlyTrends(
         const year = date.getUTCFullYear();
         const month = date.getUTCMonth() + 1;
 
-        let income = new Prisma.Decimal(0);
-        let expenses = new Prisma.Decimal(0);
+        let income = 0n;
+        let expenses = 0n;
 
         for (const row of grouped) {
             const transactionDate = row.transactionDate;
@@ -204,12 +168,12 @@ export async function getMonthlyTrends(
                 continue;
             }
 
-            const amount = row._sum.amount ?? ZERO;
+            const amount = toPaise(row._sum.amount ?? ZERO);
 
             if (row.type === "INCOME") {
-                income = income.plus(amount);
+                income += amount;
             } else {
-                expenses = expenses.plus(amount);
+                expenses += amount;
             }
         }
 
@@ -221,9 +185,9 @@ export async function getMonthlyTrends(
                 year: "numeric",
                 timeZone: "UTC",
             }),
-            income: money(income),
-            expenses: money(expenses),
-            netSavings: money(income.minus(expenses)),
+            income: formatPaise(income),
+            expenses: formatPaise(expenses),
+            netSavings: formatPaise(income - expenses),
         });
     }
 
@@ -277,22 +241,11 @@ export async function getBudgetAnalytics(
         const spent =
             spentByCategory.get(budget.categoryId) ?? ZERO;
 
-        const limit = budget.monthlyLimit;
-        const used = percentage(spent, limit);
-
         return {
             id: budget.id,
             category: budget.category,
-            monthlyLimit: money(limit),
-            spent: money(spent),
-            remaining: money(limit.minus(spent)),
-            percentageUsed: used,
-            status:
-                spent.greaterThan(limit)
-                    ? "EXCEEDED"
-                    : used >= 80
-                        ? "WARNING"
-                        : "ON_TRACK",
+            monthlyLimit: money(budget.monthlyLimit),
+            ...budgetMetrics(spent, budget.monthlyLimit),
         };
     });
 

@@ -1,5 +1,5 @@
 
-import { Prisma } from "../../../generated/prisma/index.js";
+import { summarizeFinancialGroups } from "../../utils/financial-summary.js";
 import { prisma } from "../../lib/prisma.js";
 
 export async function getCashFlowSummary(
@@ -28,33 +28,13 @@ export async function getCashFlowSummary(
         },
     });
 
-    let inflow = new Prisma.Decimal(0);
-    let outflow = new Prisma.Decimal(0);
-
-    const breakdown = groups.map((group) => {
-        const amount =
-            group._sum.amount ??
-            new Prisma.Decimal(0);
-
-        if (group.type === "INCOME") {
-            inflow = inflow.plus(amount);
-        } else {
-            outflow = outflow.plus(amount);
-        }
-
-        return {
-            nature: group.nature,
-            type: group.type,
-            amount: amount.toFixed(2),
-            transactionCount: group._count._all,
-        };
-    });
+    const summary = summarizeFinancialGroups(groups);
 
     return {
         currency: "INR",
-        inflow: inflow.toFixed(2),
-        outflow: outflow.toFixed(2),
-        netCashFlow: inflow.minus(outflow).toFixed(2),
-        breakdown,
+        inflow: summary.inflow,
+        outflow: summary.outflow,
+        netCashFlow: summary.netCashFlow,
+        breakdown: summary.breakdown,
     };
 }
