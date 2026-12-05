@@ -15,6 +15,9 @@ import {
     type BulkReview,
 } from "./review.validation.js";
 
+import { summarizeReviewRows, isReviewReady } from "../confirmation/row-consistency.js";
+import { getReviewConsistencyIssue, requireReviewConsistency } from "../confirmation/row-consistency.service.js";
+
 type Db = Prisma.TransactionClient;
 
 type ImportRow =
@@ -217,140 +220,26 @@ async function validateReviewCategory(
     }
 }
 
-async function buildReviewSummary(
-    db: Db,
-    userId: string,
+function buildReviewSummary(
     batch: Prisma.ImportBatchGetPayload<{}>,
+    rows: readonly ImportRow[],
     integrityPolicy: StatementConfirmationPolicy | null
 ) {
-    const batchId = batch.id;
-    const reconciliationPolicy = getStatementConfirmationPolicy(
-        batch.reconciliation,
-        batch.totalRows
-    );
-    // Completed rows have changed status intentionally; never reverify their staging seal.
-    const confirmationPolicy = batch.status === "REVIEW" && integrityPolicy?.allowed === false
+    const reconciliationPolicy = getStatementConfirmationPolicy(batch.reconciliation, batch.totalRows);
+    const consistencyIssue = batch.status === "REVIEW"
+        ? getReviewConsistencyIssue(batch.totalRows, rows) : null;
+    const confirmationPolicy: StatementConfirmationPolicy = batch.status === "REVIEW" && integrityPolicy?.allowed === false
         ? integrityPolicy
-        : reconciliationPolicy;
+        : consistencyIssue
+            ? { allowed: false, blockReason: consistencyIssue, warning: null }
+            : reconciliationPolicy;
 
-    const rows = await db.transactionImport.groupBy({
-        by: [
-            "status",
-            "reviewStatus",
-            "duplicateMatch",
-            "duplicateResolution",
-        ],
-
-        where: {
-            importBatchId: batchId,
-            importBatch: { userId },
-        },
-
-        _count: { _all: true },
-    });
-
-    let totalRows = 0;
-    let pending = 0;
-    let approved = 0;
-    let excluded = 0;
-    let rejected = 0;
-    let exactDuplicates = 0;
-    let possibleDuplicates = 0;
-    let unresolvedDuplicates = 0;
-    let imported = 0;
-
-    for (const row of rows) {
-        const count = row._count._all;
-
-        totalRows += count;
-
-        if (row.status === "REJECTED") {
-            rejected += count;
-            continue;
-        }
-
-        if (row.status === "DUPLICATE") {
-            exactDuplicates += count;
-            continue;
-        }
-
-        if (row.status === "IMPORTED") {
-            imported += count;
-            continue;
-        }
-
-        if (row.status === "EXCLUDED") {
-            excluded += count;
-            continue;
-        }
-
-        if (row.status !== "PENDING") continue;
-
-        if (row.reviewStatus === "APPROVED") {
-            approved += count;
-        } else if (row.reviewStatus === "EXCLUDED") {
-            excluded += count;
-        } else {
-            pending += count;
-        }
-
-        if (row.duplicateMatch === "POSSIBLE") {
-            possibleDuplicates += count;
-
-            if (
-                row.duplicateResolution === "UNRESOLVED" &&
-                row.reviewStatus !== "EXCLUDED"
-            ) {
-                unresolvedDuplicates += count;
-            }
-        }
-    }
-
-    const reviewableRows =
-        pending + approved + excluded + imported;
-
-    const reviewedRows =
-        approved + excluded + imported;
-
-    const progressPercentage =
-        reviewableRows === 0
-            ? 100
-            : Number(
-                (
-                    reviewedRows /
-                    reviewableRows *
-                    100
-                ).toFixed(2)
-            );
-
+    const summary = summarizeReviewRows(rows);
     return {
-        totalRows,
-        reviewableRows,
-        reviewedRows,
-
-        pending,
-        approved,
-        excluded,
-        rejected,
-        exactDuplicates,
-        possibleDuplicates,
-        unresolvedDuplicates,
-        imported,
-
-        progressPercentage,
-
-        reviewComplete:
-            pending === 0 &&
-            unresolvedDuplicates === 0,
-
+        ...summary,
+        reviewComplete: summary.pending === 0 && summary.unresolvedDuplicates === 0 && consistencyIssue === null,
         confirmationPolicy,
-
-        readyForConfirmation:
-            batch.status === "REVIEW" &&
-            confirmationPolicy.allowed &&
-            pending === 0 &&
-            unresolvedDuplicates === 0 &&
-            (approved + excluded) > 0,
+        readyForConfirmation: isReviewReady(batch.totalRows, batch.status, rows, confirmationPolicy.allowed),
     };
 }
 
@@ -383,7 +272,8 @@ export async function getTransactionReviews(
         const filtered = serialized.filter(row => {
             if (
                 filters.reviewStatus &&
-                row.reviewStatus !== filters.reviewStatus
+                (row.reviewStatus !== filters.reviewStatus ||
+                    (filters.reviewStatus === "PENDING" && row.status !== "PENDING"))
             ) {
                 return false;
             }
@@ -420,10 +310,9 @@ export async function getTransactionReviews(
         const start =
             (filters.page - 1) * filters.limit;
 
-        const summary = await buildReviewSummary(
-            db,
-            userId,
+        const summary = buildReviewSummary(
             batch,
+            rows,
             batch.status === "REVIEW" ? getStatementIntegrityPolicy(batch, rows) : null
         );
 
@@ -703,6 +592,7 @@ export async function reviewTransaction(
             where: { importBatchId: batchId, importBatch: { userId } },
         });
         const integrityPolicy = requireStatementIntegrity(batch, sourceRows);
+        requireReviewConsistency(batch.totalRows, sourceRows);
 
         const row = await applyReviewAction(
             db,
@@ -712,12 +602,11 @@ export async function reviewTransaction(
             input
         );
 
-        const summary = await buildReviewSummary(
-            db,
-            userId,
-            batch,
-            integrityPolicy
-        );
+        const currentRows = await db.transactionImport.findMany({
+            where: { importBatchId: batchId, importBatch: { userId } },
+        });
+        requireReviewConsistency(batch.totalRows, currentRows);
+        const summary = buildReviewSummary(batch, currentRows, integrityPolicy);
 
         return {
             row,
@@ -745,6 +634,7 @@ export async function bulkReviewTransactions(
             where: { importBatchId: batchId, importBatch: { userId } },
         });
         const integrityPolicy = requireStatementIntegrity(batch, sourceRows);
+        requireReviewConsistency(batch.totalRows, sourceRows);
 
         const updatedRows = [];
 
@@ -763,12 +653,11 @@ export async function bulkReviewTransactions(
             updatedRows.push(row);
         }
 
-        const summary = await buildReviewSummary(
-            db,
-            userId,
-            batch,
-            integrityPolicy
-        );
+        const currentRows = await db.transactionImport.findMany({
+            where: { importBatchId: batchId, importBatch: { userId } },
+        });
+        requireReviewConsistency(batch.totalRows, currentRows);
+        const summary = buildReviewSummary(batch, currentRows, integrityPolicy);
 
         return {
             action: input.action,

@@ -18,6 +18,8 @@ import { getStatementConfirmationPolicy } from "../source/reconciliation-policy.
 import { findFallbackMatches, hasNewFallbackCandidate } from "../source/fallback-duplicate.js";
 import { loadFallbackIndex, lockStatementAccount } from "../source/fallback-duplicate.service.js";
 
+import { requireFinalAccounting, requireReviewConsistency } from "./row-consistency.service.js";
+
 type Db = Prisma.TransactionClient;
 
 type ImportBatch =
@@ -68,6 +70,7 @@ export async function confirmStatementImport(
     // Verify ALL source rows (including rejected, excluded-in-review and exact duplicates)
     // before any financial insertion or final row-status change.
     requireStatementIntegrity(batch, sourceRows);
+    requireReviewConsistency(batch.totalRows, sourceRows);
     const pendingRows = sourceRows.filter(row => row.status === "PENDING");
 
     // 1. Verify review completion.
@@ -359,17 +362,25 @@ export async function confirmStatementImport(
     // 9. Insert approved transactions.
 
     let importedCount = 0;
+    const importedLinks = new Map<string, string>();
 
     if (candidates.length > 0) {
-        const result =
-            await tx.transaction.createMany({
-                data: candidates.map(
-                    (item) => item.transaction
-                ),
-                skipDuplicates: true,
-            });
+        const result = await tx.transaction.createMany({
+            data: candidates.map(item => item.transaction),
+            // Strong duplicates were already resolved under the account lock.
+            // Unexpected uniqueness conflicts must abort the transaction.
+            skipDuplicates: false,
+        }).catch((error: unknown) => {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+                throw new AppError(409, "Unexpected bank transaction identity conflict. No transactions were imported. Refresh or re-upload the statement.");
+            }
+            throw error;
+        });
 
         importedCount = result.count;
+        if (importedCount !== candidates.length) {
+            throw new AppError(409, "Unexpected bank transaction insertion count");
+        }
 
         // Identify successfully inserted records.
 
@@ -399,6 +410,7 @@ export async function confirmStatementImport(
                     item.transaction.id!
                 )
             ) {
+                importedLinks.set(item.rowId, item.transaction.id!);
                 await tx.transactionImport.update({
                     where: {
                         id: item.rowId,
@@ -413,7 +425,7 @@ export async function confirmStatementImport(
                     },
                 });
             } else {
-                duplicateIds.push(item.rowId);
+                throw new AppError(409, "Inserted bank transaction could not be verified");
             }
         }
     }
@@ -462,54 +474,9 @@ export async function confirmStatementImport(
 
     // 12. Calculate final import results.
 
-    const counts =
-        await tx.transactionImport.groupBy({
-            by: ["status"],
-            where: {
-                importBatchId: batchId,
-                importBatch: { userId },
-            },
-            _count: {
-                _all: true,
-            },
-        });
-
-    function countStatus(
-        status:
-            | "IMPORTED"
-            | "DUPLICATE"
-            | "REJECTED"
-            | "EXCLUDED"
-            | "PENDING"
-    ) {
-        return counts.find(
-            (item) => item.status === status
-        )?._count._all ?? 0;
-    }
-
-    const finalCounts = {
-        importedRows: countStatus("IMPORTED"),
-        duplicateRows: countStatus("DUPLICATE"),
-        rejectedRows: countStatus("REJECTED"),
-        excludedRows: countStatus("EXCLUDED"),
-    };
-
-    const finalizedRows =
-        finalCounts.importedRows +
-        finalCounts.duplicateRows +
-        finalCounts.rejectedRows +
-        finalCounts.excludedRows;
-
-    if (
-        countStatus("PENDING") !== 0 ||
-        finalizedRows !== batch.totalRows ||
-        finalCounts.importedRows !== importedCount
-    ) {
-        throw new AppError(
-            409,
-            "Import reconciliation failed"
-        );
-    }
+    const finalCounts = await requireFinalAccounting(
+        tx, batch, sourceRows, importedLinks, duplicateIds, importedCount
+    );
 
     // 13. Complete the batch.
 

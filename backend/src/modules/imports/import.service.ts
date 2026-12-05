@@ -49,6 +49,9 @@ import { sealNewStatement } from "./source/statement-integrity.service.js";
 import { buildFallbackIndex, findFallbackMatches, encodeFallbackCandidates, getFallbackIdentity } from "./source/fallback-duplicate.js";
 import { loadFallbackIndex } from "./source/fallback-duplicate.service.js";
 
+import { getStagedRowIssue } from "./confirmation/row-consistency.js";
+import { requireFinalAccounting } from "./confirmation/row-consistency.service.js";
+
 type DatabaseClient =
     | typeof prisma
     | Prisma.TransactionClient;
@@ -633,162 +636,171 @@ export async function getImportPreview(
         status?: RowStatus;
     }
 ) {
-    const batch = await getOwnedBatch(userId, batchId);
+    return prisma.$transaction(async (tx) => {
+        const batch = await tx.importBatch.findFirst({ where: { id: batchId, userId } });
+        if (!batch) throw new AppError(404, "Import batch not found");
 
-    const reviewWhere = {
-        importBatchId: batchId,
+        const reviewWhere = {
+            importBatchId: batchId,
 
-        importBatch: {
-            userId,
-        },
-
-        status: "PENDING" as const,
-    };
-
-    const [
-        pendingReview,
-        approvedRows,
-        excludedRows,
-        possibleDuplicates,
-        exactDuplicates,
-    ] = await prisma.$transaction([
-        prisma.transactionImport.count({
-            where: {
-                ...reviewWhere,
-                reviewStatus: "PENDING",
+            importBatch: {
+                userId,
             },
-        }),
 
-        prisma.transactionImport.count({
-            where: {
-                ...reviewWhere,
-                reviewStatus: "APPROVED",
-            },
-        }),
+            status: "PENDING" as const,
+        };
 
-        prisma.transactionImport.count({
-            where: {
-                ...reviewWhere,
-                reviewStatus: "EXCLUDED",
-            },
-        }),
-
-        prisma.transactionImport.count({
-            where: {
-                ...reviewWhere,
-                duplicateMatch: "POSSIBLE",
-            },
-        }),
-
-        prisma.transactionImport.count({
-            where: {
-                importBatchId: batchId,
-                importBatch: { userId },
-
-                duplicateMatch: "EXACT",
-            },
-        }),
-    ]);
-
-    const where: Prisma.TransactionImportWhereInput = {
-        importBatchId: batchId,
-        importBatch: { userId },
-
-        ...(filters.status && {
-            status: filters.status,
-        }),
-    };
-
-    const [rows, total, counts, statementRow] =
-        await prisma.$transaction([
-            prisma.transactionImport.findMany({
-                where,
-                skip: (filters.page - 1) * filters.limit,
-                take: filters.limit,
-                orderBy: { rowNumber: "asc" },
-            }),
-
-            prisma.transactionImport.count({
-                where,
-            }),
-
-            prisma.transactionImport.groupBy({
-                by: ["status"],
-                where: {
-                    importBatchId: batchId,
-                    importBatch: { userId },
-                },
-                _count: { _all: true },
-            }),
-
-            prisma.transactionImport.findFirst({
-                where: {
-                    importBatchId: batchId,
-
-                    importBatch: {
-                        userId,
-                    },
-
-                    rawData: {
-                        path: ["statementReviewRequired"],
-                        equals: "true",
-                    },
-                },
-
-                select: {
-                    id: true,
-                },
-            }),
-        ]);
-
-    function countStatus(status: RowStatus) {
-        return counts.find(
-            (item) => item.status === status
-        )?._count._all ?? 0;
-    }
-
-    return {
-        batch,
-
-        statementReviewRequired:
-            batch.status === "REVIEW" &&
-            (
-                batch.sourceFormat === "BANK_STATEMENT" ||
-                Boolean(statementRow)
-            ),
-        reviewSummary: {
+        const [
             pendingReview,
             approvedRows,
             excludedRows,
             possibleDuplicates,
             exactDuplicates,
-        },
-        summary: {
-            totalRows: batch.totalRows,
+        ] = await Promise.all([
+            tx.transactionImport.count({
+                where: {
+                    ...reviewWhere,
+                    reviewStatus: batch.sourceFormat === "BANK_STATEMENT"
+                        ? { notIn: ["APPROVED", "EXCLUDED"] }
+                        : "PENDING",
+                },
+            }),
 
-            readyToImport:
-                batch.sourceFormat === "BANK_STATEMENT"
-                    ? approvedRows
-                    : countStatus("PENDING"),
+            tx.transactionImport.count({
+                where: {
+                    ...reviewWhere,
+                    reviewStatus: "APPROVED",
+                },
+            }),
 
-            duplicates: countStatus("DUPLICATE"),
+            tx.transactionImport.count({
+                where: {
+                    ...reviewWhere,
+                    reviewStatus: "EXCLUDED",
+                },
+            }),
 
-            rejected: countStatus("REJECTED"),
+            tx.transactionImport.count({
+                where: {
+                    ...reviewWhere,
+                    duplicateMatch: "POSSIBLE",
+                },
+            }),
 
-            imported: countStatus("IMPORTED"),
+            tx.transactionImport.count({
+                where: {
+                    importBatchId: batchId,
+                    importBatch: { userId },
 
-            excluded: countStatus("EXCLUDED"),
-        },
+                    duplicateMatch: "EXACT",
+                },
+            }),
+        ]);
 
-        rows,
+        const where: Prisma.TransactionImportWhereInput = {
+            importBatchId: batchId,
+            importBatch: { userId },
 
-        pagination: {
-            page: filters.page,
-            limit: filters.limit,
-            total,
-            totalPages: Math.ceil(total / filters.limit),
-        },
-    };
+            ...(filters.status && {
+                status: filters.status,
+            }),
+        };
+
+        const [rows, total, counts, statementRow] =
+            await Promise.all([
+                tx.transactionImport.findMany({
+                    where,
+                    skip: (filters.page - 1) * filters.limit,
+                    take: filters.limit,
+                    orderBy: { rowNumber: "asc" },
+                }),
+
+                tx.transactionImport.count({
+                    where,
+                }),
+
+                tx.transactionImport.groupBy({
+                    by: ["status"],
+                    where: {
+                        importBatchId: batchId,
+                        importBatch: { userId },
+                    },
+                    _count: { _all: true },
+                }),
+
+                tx.transactionImport.findFirst({
+                    where: {
+                        importBatchId: batchId,
+
+                        importBatch: {
+                            userId,
+                        },
+
+                        rawData: {
+                            path: ["statementReviewRequired"],
+                            equals: "true",
+                        },
+                    },
+
+                    select: {
+                        id: true,
+                    },
+                }),
+            ]);
+
+        function countStatus(status: RowStatus) {
+            return counts.find(
+                (item) => item.status === status
+            )?._count._all ?? 0;
+        }
+
+        return {
+            batch,
+
+            statementReviewRequired:
+                batch.status === "REVIEW" &&
+                (
+                    batch.sourceFormat === "BANK_STATEMENT" ||
+                    Boolean(statementRow)
+                ),
+            reviewSummary: {
+                pendingReview,
+                approvedRows,
+                excludedRows,
+                possibleDuplicates,
+                exactDuplicates,
+            },
+            summary: {
+                totalRows: batch.totalRows,
+
+                readyToImport:
+                    batch.sourceFormat === "BANK_STATEMENT"
+                        ? approvedRows
+                        : countStatus("PENDING"),
+
+                duplicates: countStatus("DUPLICATE"),
+
+                rejected: countStatus("REJECTED"),
+
+                imported: countStatus("IMPORTED"),
+
+                excluded: countStatus("EXCLUDED"),
+            },
+
+            rows,
+
+            pagination: {
+                page: filters.page,
+                limit: filters.limit,
+                total,
+                totalPages: Math.ceil(total / filters.limit),
+            },
+        };
+    }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        maxWait: 10000,
+        timeout: 15000,
+    });
 }
 
 export async function listImports(
@@ -1102,14 +1114,13 @@ export async function confirmImport(
                 );
             }
 
-            const pendingRows =
-                await tx.transactionImport.findMany({
-                    where: {
-                        importBatchId: batchId,
-                        status: "PENDING",
-                    },
-                    orderBy: { rowNumber: "asc" },
-                });
+            const sourceRows = await tx.transactionImport.findMany({
+                where: { importBatchId: batchId, importBatch: { userId } },
+                orderBy: { rowNumber: "asc" },
+            });
+            const stagedIssue = getStagedRowIssue(batch.totalRows, sourceRows, false);
+            if (stagedIssue) throw new AppError(409, stagedIssue);
+            const pendingRows = sourceRows.filter(row => row.status === "PENDING");
 
             const normalizedRows = pendingRows.map((row) => ({
                 row,
@@ -1197,6 +1208,7 @@ export async function confirmImport(
             }
 
             let importedCount = 0;
+            const importedLinks = new Map<string, string>();
 
             if (candidates.length > 0) {
                 const result = await tx.transaction.createMany({
@@ -1237,6 +1249,7 @@ export async function confirmImport(
                 // Link each successful import row to its
                 // actual transaction.
                 for (const item of importedCandidates) {
+                    importedLinks.set(item.rowId, item.transaction.id!);
                     await tx.transactionImport.update({
                         where: {
                             id: item.rowId,
@@ -1250,10 +1263,18 @@ export async function confirmImport(
                     });
                 }
 
-                for (const item of candidates) {
-                    if (
-                        !insertedIds.has(item.transaction.id!)
-                    ) {
+                const skipped = candidates.filter(item => !insertedIds.has(item.transaction.id!));
+                if (skipped.length) {
+                    const fingerprints = skipped.map(item => item.transaction.fingerprint!);
+                    const matches = await tx.transaction.findMany({
+                        where: { userId, fingerprint: { in: fingerprints } },
+                        select: { fingerprint: true },
+                    });
+                    const verified = new Set(matches.map(item => item.fingerprint));
+                    for (const item of skipped) {
+                        if (!verified.has(item.transaction.fingerprint!)) {
+                            throw new AppError(409, "Unexpected transaction insertion conflict");
+                        }
                         duplicateIds.push(item.rowId);
                     }
                 }
@@ -1274,24 +1295,9 @@ export async function confirmImport(
                 });
             }
 
-            const [
-                duplicateRows,
-                rejectedRows,
-            ] = await Promise.all([
-                tx.transactionImport.count({
-                    where: {
-                        importBatchId: batchId,
-                        status: "DUPLICATE",
-                    },
-                }),
-
-                tx.transactionImport.count({
-                    where: {
-                        importBatchId: batchId,
-                        status: "REJECTED",
-                    },
-                }),
-            ]);
+            const finalCounts = await requireFinalAccounting(
+                tx, batch, sourceRows, importedLinks, duplicateIds, importedCount
+            );
 
             const completedBatch =
                 await tx.importBatch.update({
@@ -1303,13 +1309,7 @@ export async function confirmImport(
                     data: {
                         status: "COMPLETED",
 
-                        importedRows: importedCount,
-
-                        duplicateRows,
-
-                        rejectedRows,
-
-                        excludedRows: 0,
+                        ...finalCounts,
 
                         completedAt: new Date(),
                     },
