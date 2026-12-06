@@ -1,0 +1,142 @@
+name: FinPilot CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: finpilot-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Match the locally verified Node release. Do not set NODE_ENV=production:
+# npm ci must install the TypeScript, Prisma and test tooling too.
+env:
+  TZ: UTC
+
+# Explicit bash enables pipefail on GitHub Actions.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend:
+    name: Backend regression and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finpilot_ci
+          POSTGRES_PASSWORD: finpilot_ci_only
+          POSTGRES_DB: finpilot_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U finpilot_ci -d finpilot_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://finpilot_ci:finpilot_ci_only@127.0.0.1:5432/finpilot_ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Verify repository layout and environment files
+        working-directory: .
+        run: node .github/scripts/check-repository.mjs
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Initialize disposable CI database
+        run: |
+          # Never use a secret, an existing .env, or a remote database here.
+          test "$GITHUB_ACTIONS" = true
+          test "$DATABASE_URL" = 'postgresql://finpilot_ci:finpilot_ci_only@127.0.0.1:5432/finpilot_ci'
+          test ! -e .env
+          test ! -e .env.test
+          printf 'NODE_ENV=test\nDATABASE_URL=%s\nFINPILOT_TEST_DATABASE_URL=%s\n' "$DATABASE_URL" "$DATABASE_URL" > .env.test
+          ./node_modules/.bin/prisma db push --skip-generate
+      - name: Discover required test suites
+        run: node scripts/security-gate.mjs --list
+      - name: Run full backend regression gate
+        run: node scripts/security-gate.mjs --db
+      - name: TypeScript verification
+        run: ./node_modules/.bin/tsc --noEmit
+      - name: Production build
+        run: npm run build
+      - name: Audit dependencies (high and critical)
+        run: npm audit --audit-level=high
+
+  frontend:
+    name: Frontend regression and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify repository layout and environment files
+        working-directory: .
+        run: node .github/scripts/check-repository.mjs
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run frontend regression gate
+        working-directory: .
+        run: node .github/scripts/frontend-gate.mjs
+      - name: ESLint
+        run: npm run lint
+      - name: Generate Next.js types
+        run: ./node_modules/.bin/next typegen
+      - name: TypeScript verification
+        run: ./node_modules/.bin/tsc --noEmit
+      - name: Production build
+        run: npm run build
+      - name: Audit dependencies (high and critical)
+        run: npm audit --audit-level=high
+
+  required:
+    name: Required checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [backend, frontend]
+    if: ${{ always() }}
+    steps:
+      - name: Require both pipelines to succeed
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+        run: |
+          printf 'Backend: %s\nFrontend: %s\n' "$BACKEND_RESULT" "$FRONTEND_RESULT"
+          test "$BACKEND_RESULT" = success
+          test "$FRONTEND_RESULT" = success
