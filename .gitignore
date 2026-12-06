@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Generated Prisma client
+/backend/generated/prisma/
+
+# Testing and performance reports
+coverage/
+performance-reports/
+playwright-report/
+test-results/
+
+# Logs
+*.log
+
+# Audit files
+finpilot-backend-audit.zip
+finpilot-frontend-audit.zip
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Deployment
+.vercel/
