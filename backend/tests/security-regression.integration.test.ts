@@ -15,8 +15,10 @@ test("security layers compose through actual FinPilot routes", {
     const origin = "http://localhost:3000";
     const hostile = "https://untrusted.example.invalid";
     const secret = randomBytes(32).toString("hex");
+    const monitoringToken = randomBytes(32).toString("hex");
     Object.assign(process.env, {
         JWT_SECRET: secret, JWT_EXPIRES_IN: "1d", FRONTEND_URL: origin,
+        FINPILOT_MONITORING_TOKEN: monitoringToken,
         OPENAI_API_KEY: "test-only-not-a-real-api-key", TRUST_PROXY_CIDRS: "",
         IMPORT_SOURCE_SECRET: randomBytes(32).toString("hex"), IMPORT_INTEGRITY_SECRET: randomBytes(32).toString("hex"),
     });
@@ -80,6 +82,27 @@ test("security layers compose through actual FinPilot routes", {
             const health = await request("/health", 200); assert.equal(health.headers.get("x-content-type-options"), "nosniff");
             for (const path of ["/auth/me", "/transactions", "/categories", "/budgets", "/analytics/overview", "/analytics/categories", "/analytics/trends", "/analytics/budgets", "/analytics/recent", "/imports", "/receipts", "/ai/conversations"]) await request(path, 401);
             for (const path of ["/imports/upload", "/receipts/scan", "/ai/chat", "/ai/chat/stream", "/auth/logout-all"]) await request(path, 401, { method: "POST", body: {} });
+        });
+        await t.test("liveness, real database readiness and machine-only metrics compose", async () => {
+            const live = await request("/health/live", 200);
+            assert.deepEqual(live.body, { success: true, status: "live" });
+            const ready = await request("/health/ready", 200);
+            assert.deepEqual(ready.body, { success: true, status: "ready" });
+            await request("/health/metrics", 401);
+            await request("/health/metrics", 401, { token: a.token });
+            await request("/health/metrics", 401, { cookie: a.cookie });
+            const response = await fetch(base + "/health/metrics", {
+                headers: { Authorization: `Bearer ${monitoringToken}` }, signal: AbortSignal.timeout(10_000),
+            });
+            assert.equal(response.status, 200);
+            assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+            const text = await response.text();
+            const snapshot = JSON.parse(text);
+            assert.equal(snapshot.event, "operational_metrics");
+            assert.equal(snapshot.scope, "process_lifetime");
+            assert.ok(snapshot.http.byFamily.health.requests >= 3);
+            for (const value of [monitoringToken, a.id, b.id, a.token, a.cookie, prefix]) assert.ok(!text.includes(value));
+            await request("/auth/me", 401, { authorization: `Bearer ${monitoringToken}` });
         });
         await t.test("CSRF, CORS and malformed bearer cannot bypass cookie authentication", async () => {
             const denied = await request(`/transactions/${foreign.id}`, 403, { method: "DELETE", cookie: b.cookie, origin: hostile });
