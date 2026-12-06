@@ -4,6 +4,7 @@
 import {
     useEffect,
     useCallback,
+    useRef,
     type ReactNode,
 } from "react";
 
@@ -21,6 +22,7 @@ import {
 import {
     useAppDispatch,
     useAppSelector,
+    useAppStore,
 } from "@/store/hooks";
 
 import {
@@ -41,6 +43,8 @@ export default function AuthProvider({
     children,
 }: AuthProviderProps) {
     const dispatch = useAppDispatch();
+    const store = useAppStore();
+    const restoreId = useRef(0);
 
     const status = useAppSelector(
         (state) => state.auth.status
@@ -50,7 +54,10 @@ export default function AuthProvider({
 
     const restoreSession = useCallback(
         async () => {
+            const attempt = ++restoreId.current;
             dispatch(setChecking());
+            const startedAuth = store.getState().auth;
+            const isCurrent = () => attempt === restoreId.current && store.getState().auth === startedAuth;
 
             try {
                 const response = await getMe(
@@ -58,10 +65,13 @@ export default function AuthProvider({
                     false
                 ).unwrap();
 
+                if (!isCurrent()) return;
+                dispatch(baseApi.util.resetApiState());
                 dispatch(
                     setCredentials(response.data.user)
                 );
             } catch (error) {
+                if (!isCurrent()) return;
                 if (
                     typeof error === "object" &&
                     error !== null &&
@@ -75,10 +85,11 @@ export default function AuthProvider({
                     );
                 } else {
                     dispatch(setSessionError());
+                    dispatch(baseApi.util.resetApiState());
                 }
             }
         },
-        [dispatch, getMe]
+        [dispatch, getMe, store]
     );
 
     useEffect(() => {

@@ -1,3 +1,4 @@
+import { importExtension, validateImportSignature } from "../../utils/upload-policy.js";
 
 import type {
     Request,
@@ -28,9 +29,11 @@ export async function upload(
         throw new AppError(400, "Transaction file is required");
     }
 
+    const extension = importExtension(req.file.originalname);
+    validateImportSignature(extension, req.file.buffer);
     const result = await prepareImport(
         req.user!.userId,
-        req.file.originalname,
+        `statement${extension}`,
         req.file.buffer
     );
 

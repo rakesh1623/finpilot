@@ -6,7 +6,14 @@ import type { Prisma } from "../generated/prisma/index.js";
 // Opt-in only. Point DATABASE_URL at a disposable migrated test database.
 test("financial services against PostgreSQL", {
     skip: process.env.FINPILOT_RUN_DB_TESTS !== "1",
+    timeout: 900_000,
 }, async t => {
+    // Fail before importing Prisma, even when invoked outside the security gate.
+    assert.equal(process.env.NODE_ENV, "test", "Set NODE_ENV=test");
+    const url = process.env.DATABASE_URL;
+    assert.ok(url && url === process.env.FINPILOT_TEST_DATABASE_URL,
+        "Both URLs must point to the disposable test database");
+    assert.ok(["postgresql:", "postgres:"].includes(new URL(url).protocol), "PostgreSQL required");
     const { prisma } = await import("../src/lib/prisma.js");
     const { getOverview, getCategoryBreakdown, getMonthlyTrends, getBudgetAnalytics } = await import("../src/modules/analytics/analytics.service.js");
     const { createBudget, getBudgetById } = await import("../src/modules/budgets/budget.service.js");

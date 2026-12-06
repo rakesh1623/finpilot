@@ -11,7 +11,21 @@ export function errorHandler(
     next: NextFunction
 ) {
     if (res.headersSent) {
-        return next(err);
+        // Do not forward a raw provider/parser error to Express default logging.
+        return next(new Error("Request failed after response started"));
+    }
+
+    // body-parser errors can carry the original private request body. Never log it.
+    if (typeof err === "object" && err !== null && "type" in err) {
+        if (err.type === "entity.too.large") {
+            return res.status(413).json({ success: false, message: "Request body exceeds the allowed size" });
+        }
+        if (err.type === "entity.parse.failed" || err.type === "request.size.invalid" || err.type === "request.aborted") {
+            return res.status(400).json({ success: false, message: "Invalid request body" });
+        }
+        if (err.type === "encoding.unsupported" || err.type === "charset.unsupported") {
+            return res.status(415).json({ success: false, message: "Unsupported request encoding" });
+        }
     }
 
     if (err instanceof multer.MulterError) {
@@ -26,7 +40,7 @@ export function errorHandler(
             message:
                 err.code === "LIMIT_FILE_SIZE"
                     ? "File exceeds the maximum allowed size of 5 MB"
-                    : err.message,
+                    : "Invalid multipart upload",
         });
 
         return;
@@ -51,7 +65,7 @@ export function errorHandler(
         });
     }
 
-    console.error(err);
+    console.error("Unhandled API error");
 
     return res.status(500).json({
         success: false,

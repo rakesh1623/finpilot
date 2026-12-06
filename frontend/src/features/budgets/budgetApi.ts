@@ -24,7 +24,7 @@ export const budgetApi = baseApi.injectEndpoints({
                 params,
             }),
 
-            providesTags: ["Budget"],
+            providesTags: [{ type: "Budget", id: "LIST" }],
         }),
 
         getBudget: builder.query<
@@ -51,7 +51,7 @@ export const budgetApi = baseApi.injectEndpoints({
             invalidatesTags: (_result, error) =>
                 error
                     ? []
-                    : ["Budget", "Analytics"],
+                    : [{ type: "Budget", id: "LIST" }, { type: "Budget", id: "ANALYTICS" }],
         }),
 
         updateBudget: builder.mutation<
@@ -64,10 +64,10 @@ export const budgetApi = baseApi.injectEndpoints({
                 body,
             }),
 
-            invalidatesTags: (_result, error) =>
+            invalidatesTags: (_result, error, { id }) =>
                 error
                     ? []
-                    : ["Budget", "Analytics"],
+                    : [{ type: "Budget", id: "LIST" }, { type: "Budget", id: "ANALYTICS" }, { type: "Budget", id }],
         }),
 
         deleteBudget: builder.mutation<
@@ -82,10 +82,10 @@ export const budgetApi = baseApi.injectEndpoints({
                 method: "DELETE",
             }),
 
-            invalidatesTags: (_result, error) =>
+            invalidatesTags: (_result, error, id) =>
                 error
                     ? []
-                    : ["Budget", "Analytics"],
+                    : [{ type: "Budget", id: "LIST" }, { type: "Budget", id: "ANALYTICS" }, { type: "Budget", id }],
         }),
     }),
 });

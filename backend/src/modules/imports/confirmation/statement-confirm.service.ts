@@ -414,6 +414,8 @@ export async function confirmStatementImport(
                 await tx.transactionImport.update({
                     where: {
                         id: item.rowId,
+                        importBatchId: batchId,
+                        importBatch: { userId },
                     },
                     data: {
                         status: "IMPORTED",
@@ -436,6 +438,7 @@ export async function confirmStatementImport(
         await tx.transactionImport.updateMany({
             where: {
                 importBatchId: batchId,
+                importBatch: { userId },
                 id: {
                     in: excludedRows.map(
                         (row) => row.id
@@ -457,6 +460,7 @@ export async function confirmStatementImport(
         await tx.transactionImport.updateMany({
             where: {
                 importBatchId: batchId,
+                importBatch: { userId },
                 id: {
                     in: duplicateIds,
                 },

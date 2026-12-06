@@ -1,6 +1,8 @@
 
 "use client";
 
+import { useMemo } from "react";
+
 import { PieChart as PieChartIcon } from "lucide-react";
 
 import {
@@ -63,7 +65,7 @@ export function SpendingBreakdown({
     error,
     onRetry,
 }: SpendingBreakdownProps) {
-    const chartData =
+    const chartData = useMemo(() =>
         data?.categories
             .filter(
                 (category) =>
@@ -77,7 +79,7 @@ export function SpendingBreakdown({
                     CHART_COLORS[
                     index % CHART_COLORS.length
                     ],
-            })) ?? [];
+            })) ?? [], [data]);
 
     return (
         <Card className="min-w-0">

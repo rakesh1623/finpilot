@@ -2,6 +2,8 @@
 "use client";
 
 import {
+    memo,
+    useCallback,
     useState,
 } from "react";
 
@@ -65,6 +67,9 @@ import type {
 import {
     getApiErrorMessage,
 } from "@/lib/api-error";
+
+const MemoTransactionTable = memo(TransactionTable);
+const EMPTY_TRANSACTIONS: Transaction[] = [];
 
 export function TransactionsPage() {
     const [filters, setFilters] =
@@ -143,7 +148,7 @@ export function TransactionsPage() {
         transactionsQuery.currentData?.data;
 
     const transactions =
-        data?.transactions ?? [];
+        data?.transactions ?? EMPTY_TRANSACTIONS;
 
     const pagination = data?.pagination;
 
@@ -162,10 +167,10 @@ export function TransactionsPage() {
         setDialogOpen(true);
     }
 
-    function handleEdit(transaction: Transaction) {
+    const handleEdit = useCallback((transaction: Transaction) => {
         setEditingTransaction(transaction);
         setDialogOpen(true);
-    }
+    }, []);
 
     async function handleDelete() {
         if (!deletingTransaction) return;
@@ -265,8 +270,8 @@ export function TransactionsPage() {
                     Correct the date range to view transactions.
                 </p>
             ) : isSearchPending ? (
-                <TransactionTable
-                    transactions={[]}
+                <MemoTransactionTable
+                    transactions={EMPTY_TRANSACTIONS}
                     isLoading
                     onEdit={handleEdit}
                     onDelete={setDeletingTransaction}
@@ -283,7 +288,7 @@ export function TransactionsPage() {
                 />
             ) : (
                 <>
-                    <TransactionTable
+                    <MemoTransactionTable
                         transactions={transactions}
                         isLoading={
                             transactionsQuery.isFetching &&

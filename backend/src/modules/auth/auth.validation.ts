@@ -8,7 +8,7 @@ export const registerSchema = z.object({
     name: z.string().trim().min(2, "Name must have at least 2 characters").max(80),
     email,
     password: bcryptPassword.refine(isNewPassword, `Password must contain at least ${MIN_NEW_PASSWORD_LENGTH} characters and cannot be only whitespace`),
-});
+}).strict();
 
 // Existing shorter passwords remain valid for login. Never trim or normalize passwords.
-export const loginSchema = z.object({ email, password: bcryptPassword });
+export const loginSchema = z.object({ email, password: bcryptPassword }).strict();

@@ -1,3 +1,4 @@
+import { receiptFormat } from "../../utils/upload-policy.js";
 
 import sharp from "sharp";
 import { createHash } from "node:crypto";
@@ -16,6 +17,7 @@ const SUPPORTED_FORMATS = [
 export async function prepareReceiptImage(
     buffer: Buffer
 ) {
+    const expectedFormat = receiptFormat(buffer);
     try {
         const image = sharp(buffer, {
             limitInputPixels: MAX_PIXELS,
@@ -26,7 +28,7 @@ export async function prepareReceiptImage(
 
         if (
             !metadata.format ||
-            !SUPPORTED_FORMATS.includes(metadata.format)
+            !SUPPORTED_FORMATS.includes(metadata.format) || metadata.format !== expectedFormat
         ) {
             throw new AppError(
                 400,
@@ -34,7 +36,7 @@ export async function prepareReceiptImage(
             );
         }
 
-        if (!metadata.width || !metadata.height) {
+        if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_PIXELS) {
             throw new AppError(
                 400,
                 "Invalid image dimensions"

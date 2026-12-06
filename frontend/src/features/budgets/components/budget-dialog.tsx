@@ -35,8 +35,8 @@ import {
 } from "@/components/ui/select";
 
 import {
-    useGetCategoriesQuery,
-} from "@/features/categories/categoryApi";
+    useCategoryOptions,
+} from "@/features/categories/use-category-options";
 
 import {
     useCreateBudgetMutation,
@@ -104,16 +104,7 @@ export function BudgetDialog({
         },
     });
 
-    const categoryQuery =
-        useGetCategoriesQuery(
-            { type: "EXPENSE" },
-            {
-                skip: !open || isEditing,
-            }
-        );
-
-    const categories =
-        categoryQuery.currentData?.data.categories ?? [];
+    const { query: categoryQuery, categories } = useCategoryOptions("EXPENSE", !open || isEditing);
 
     const budgetedCategoryIds = new Set(
         existingBudgets

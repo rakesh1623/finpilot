@@ -4,26 +4,24 @@ import { z } from "zod";
 const emailSchema = z
     .string()
     .trim()
+    .max(254, "Email is too long")
     .email("Enter a valid email address")
     .toLowerCase();
 
-const passwordSchema = z
-    .string()
-    .min(8, "Password must contain at least 8 characters")
-    .max(72, "Password is too long")
-    .refine(
-        (value) =>
-            new TextEncoder().encode(value).length <= 72,
-        "Password must not exceed 72 bytes"
-    );
+const bcryptPassword = z.string().refine(
+    (value) => value.length > 0 && !/[\uD800-\uDFFF]/u.test(value) &&
+        new TextEncoder().encode(value).length <= 72,
+    "Password must contain 1–72 UTF-8 bytes and valid Unicode"
+);
+
+const passwordSchema = bcryptPassword.refine(
+    (value) => Array.from(value).length >= 15 && /\S/u.test(value),
+    "Use at least 15 characters and not only whitespace"
+);
 
 export const loginSchema = z.object({
     email: emailSchema,
-
-    password: z
-        .string()
-        .min(1, "Password is required")
-        .max(72, "Password is too long"),
+    password: bcryptPassword,
 });
 
 export const registerSchema = z

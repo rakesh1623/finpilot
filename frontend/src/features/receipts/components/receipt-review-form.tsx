@@ -48,8 +48,8 @@ import {
 } from "@/components/ui/select";
 
 import {
-    useGetCategoriesQuery,
-} from "@/features/categories/categoryApi";
+    useCategoryOptions,
+} from "@/features/categories/use-category-options";
 
 import {
     useUpdateReceiptMutation,
@@ -118,12 +118,7 @@ export function ReceiptReviewForm({
         name: "type",
     });
 
-    const categoriesQuery =
-        useGetCategoriesQuery({ type });
-
-    const categories =
-        categoriesQuery.currentData?.data.categories ??
-        [];
+    const { query: categoriesQuery, categories } = useCategoryOptions(type);
 
     const busy =
         disabled ||

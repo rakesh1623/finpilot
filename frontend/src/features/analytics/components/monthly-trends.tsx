@@ -1,6 +1,8 @@
 
 "use client";
 
+import { useMemo } from "react";
+
 import {
     BarChart3,
 } from "lucide-react";
@@ -79,13 +81,13 @@ export function MonthlyTrends({
     error,
     onRetry,
 }: MonthlyTrendsProps) {
-    const chartData =
+    const chartData = useMemo(() =>
         data?.months.map((item) => ({
             label: item.label,
             income: Number(item.income),
             expenses: Number(item.expenses),
             netSavings: Number(item.netSavings),
-        })) ?? [];
+        })) ?? [], [data]);
 
     const hasActivity = chartData.some(
         (item) =>

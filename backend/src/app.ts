@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
+import { privacyHttpOptions } from "./utils/privacy-log.js";
 
 import { env } from "./config/env.js";
 import { notFoundHandler } from "./middleware/notFound.middleware.js";
@@ -19,13 +20,18 @@ import cookieParser from "cookie-parser";
 import {
     csrfProtection,
 } from "./middleware/csrf.middleware.js";
+import { apiProtection } from "./middleware/api-protection.middleware.js";
+import { parseTrustedProxies } from "./utils/api-protection.js";
+
 const app = express();
+app.set("trust proxy", parseTrustedProxies(env.TRUST_PROXY_CIDRS));
 
 app.use(helmet());
 
 app.use(cors({
     origin: new URL(env.FRONTEND_URL).origin,
-    credentials: true
+    credentials: true,
+    exposedHeaders: ["Retry-After"]
 }));
 
 // Never allow shared caches to store authenticated financial or auth responses.
@@ -34,21 +40,14 @@ app.use("/api/v1", (_req, res, next) => {
     next();
 });
 
+// Admission before body parsing and session database queries.
+app.use("/api/v1", apiProtection.ip, apiProtection.global);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
 
 app.use(
-    pinoHttp({
-        redact: {
-            paths: [
-                "req.headers.authorization",
-                "req.headers.cookie",
-                "res.headers['set-cookie']",
-            ],
-            censor: "[REDACTED]",
-        },
-    })
+    pinoHttp(privacyHttpOptions)
 );
 app.use(csrfProtection);
 app.get("/api/v1/health", (req, res) => {

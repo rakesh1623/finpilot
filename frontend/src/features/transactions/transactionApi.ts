@@ -25,7 +25,7 @@ export const transactionApi =
                     params,
                 }),
 
-                providesTags: ["Transaction"],
+                providesTags: [{ type: "Transaction", id: "LIST" }],
             }),
 
             getTransaction: builder.query<
@@ -52,7 +52,7 @@ export const transactionApi =
                 invalidatesTags: (_result, error) =>
                     error
                         ? []
-                        : ["Transaction", "Analytics", "Budget"],
+                        : [{ type: "Transaction", id: "LIST" }, "Analytics", "Budget"],
             }),
 
             updateTransaction: builder.mutation<
@@ -65,10 +65,10 @@ export const transactionApi =
                     body,
                 }),
 
-                invalidatesTags: (_result, error) =>
+                invalidatesTags: (_result, error, { id }) =>
                     error
                         ? []
-                        : ["Transaction", "Analytics", "Budget"],
+                        : [{ type: "Transaction", id: "LIST" }, { type: "Transaction", id }, "Analytics", "Budget"],
             }),
 
             deleteTransaction: builder.mutation<
@@ -83,10 +83,10 @@ export const transactionApi =
                     method: "DELETE",
                 }),
 
-                invalidatesTags: (_result, error) =>
+                invalidatesTags: (_result, error, id) =>
                     error
                         ? []
-                        : ["Transaction", "Analytics", "Budget"],
+                        : [{ type: "Transaction", id: "LIST" }, { type: "Transaction", id }, "Analytics", "Budget"],
             }),
         }),
     });

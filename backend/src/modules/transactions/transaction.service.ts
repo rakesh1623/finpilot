@@ -1,6 +1,7 @@
 
 import { prisma } from "../../lib/prisma.js";
-import type { Prisma } from "../../../generated/prisma/index.js";
+import { Prisma } from "../../../generated/prisma/index.js";
+import { readTransactionPage } from "../queries/financial-read-models.js";
 import { AppError } from "../../utils/AppError.js";
 
 type CreateTransactionData = {
@@ -84,65 +85,7 @@ export async function getTransactions(
         sort: "newest" | "oldest";
     }
 ) {
-    const where: Prisma.TransactionWhereInput = {
-        userId,
-        ...(filters.type && { type: filters.type }),
-        ...(filters.categoryId && {
-            categoryId: filters.categoryId,
-        }),
-        ...(filters.search && {
-            OR: [
-                {
-                    description: {
-                        contains: filters.search,
-                        mode: "insensitive",
-                    },
-                },
-                {
-                    merchant: {
-                        contains: filters.search,
-                        mode: "insensitive",
-                    },
-                },
-            ],
-        }),
-        ...(filters.from || filters.to
-            ? {
-                transactionDate: {
-                    ...(filters.from && { gte: filters.from }),
-                    ...(filters.to && { lte: filters.to }),
-                },
-            }
-            : {}),
-    };
-
-    const skip = (filters.page - 1) * filters.limit;
-
-    const [transactions, total] = await prisma.$transaction([
-        prisma.transaction.findMany({
-            where,
-            skip,
-            take: filters.limit,
-            orderBy: {
-                transactionDate:
-                    filters.sort === "newest" ? "desc" : "asc",
-            },
-            include: {
-                category: true,
-            },
-        }),
-        prisma.transaction.count({ where }),
-    ]);
-
-    return {
-        transactions,
-        pagination: {
-            page: filters.page,
-            limit: filters.limit,
-            total,
-            totalPages: Math.ceil(total / filters.limit),
-        },
-    };
+    return readTransactionPage(userId, filters);
 }
 
 export async function getTransactionById(
@@ -195,58 +138,54 @@ export async function updateTransaction(
         effectiveType
     );
 
-    return prisma.transaction.update({
-        where: {
-            id: transactionId,
-        },
-        data: {
-            ...(data.amount !== undefined && { amount: data.amount }),
-            ...(data.description !== undefined && {
-                description: data.description,
-            }),
-            ...(data.merchant !== undefined && {
-                merchant: data.merchant,
-            }),
-            ...(data.type !== undefined && { type: data.type }),
-            ...(data.currency !== undefined && {
-                currency: data.currency,
-            }),
-            ...(data.transactionDate !== undefined && {
-                transactionDate: data.transactionDate,
-            }),
-            ...(data.categoryId !== undefined && {
-                category: data.categoryId
-                    ? { connect: { id: data.categoryId } }
-                    : { disconnect: true },
-            }),
-        },
-        include: {
-            category: true,
-        },
-    });
+    try {
+        return await prisma.transaction.update({
+            where: {
+                id: transactionId,
+                userId,
+            },
+            data: {
+                ...(data.amount !== undefined && { amount: data.amount }),
+                ...(data.description !== undefined && {
+                    description: data.description,
+                }),
+                ...(data.merchant !== undefined && {
+                    merchant: data.merchant,
+                }),
+                ...(data.type !== undefined && { type: data.type }),
+                ...(data.currency !== undefined && {
+                    currency: data.currency,
+                }),
+                ...(data.transactionDate !== undefined && {
+                    transactionDate: data.transactionDate,
+                }),
+                ...(data.categoryId !== undefined && {
+                    category: data.categoryId
+                        ? { connect: { id: data.categoryId } }
+                        : { disconnect: true },
+                }),
+            },
+            include: {
+                category: true,
+            },
+        });
+    } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+            throw new AppError(404, "Transaction or category not found");
+        }
+        throw error;
+    }
 }
 
 export async function deleteTransaction(
     userId: string,
     transactionId: string
 ) {
-    const existing = await prisma.transaction.findFirst({
-        where: {
-            id: transactionId,
-            userId,
-        },
-        select: { id: true },
+    const result = await prisma.transaction.deleteMany({
+        where: { id: transactionId, userId },
     });
-
-    if (!existing) {
+    if (result.count !== 1) {
         throw new AppError(404, "Transaction not found");
     }
-
-    await prisma.transaction.delete({
-        where: {
-            id: existing.id,
-        },
-    });
-
-    return { id: existing.id };
+    return { id: transactionId };
 }

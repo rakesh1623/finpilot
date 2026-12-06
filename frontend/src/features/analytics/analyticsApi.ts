@@ -68,7 +68,7 @@ export const analyticsApi =
 
                 providesTags: [
                     "Analytics",
-                    "Budget",
+                    { type: "Budget", id: "ANALYTICS" },
                 ],
             }),
 

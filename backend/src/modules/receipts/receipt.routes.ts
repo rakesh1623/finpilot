@@ -1,3 +1,5 @@
+import { withMultipart } from "../../middleware/multipart.middleware.js";
+import { apiProtection as protection } from "../../middleware/api-protection.middleware.js";
 
 import { Router } from "express";
 
@@ -20,12 +22,13 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, protection.user);
 
 router.post(
     "/scan",
-    uploadReceiptImage.single("file"),
-    scan
+    protection.receiptMinute,
+    protection.receiptHour,
+    protection.receiptWork(withMultipart(uploadReceiptImage, scan))
 );
 
 router.get("/", getAll);

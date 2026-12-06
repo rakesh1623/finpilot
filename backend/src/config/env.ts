@@ -8,6 +8,7 @@ const envSchema = z.object({
         .default("development"),
 
     PORT: z.coerce.number().default(5000),
+    TRUST_PROXY_CIDRS: z.string().optional(),
 
     DATABASE_URL: z.string().min(1),
 

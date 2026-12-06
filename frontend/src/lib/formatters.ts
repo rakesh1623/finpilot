@@ -1,6 +1,39 @@
 
 import { format, isValid } from "date-fns";
 
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
+const MAX_CURRENCY_FORMATTERS = 32;
+
+function currencyFormatter(currency: string): Intl.NumberFormat {
+    const cached = currencyFormatters.get(currency);
+    if (cached) return cached;
+    const formatter = new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+    if (currencyFormatters.size >= MAX_CURRENCY_FORMATTERS) {
+        const oldest = currencyFormatters.keys().next();
+        if (!oldest.done) currencyFormatters.delete(oldest.value);
+    }
+    currencyFormatters.set(currency, formatter);
+    return formatter;
+}
+
+const transactionDateFormatter = new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+});
+const compactCurrencyFormatter = new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    notation: "compact",
+    maximumFractionDigits: 1,
+});
+
 export function formatCurrency(
     amount: number | string,
     currency = "INR"
@@ -11,12 +44,7 @@ export function formatCurrency(
         return "—";
     }
 
-    return new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(value);
+    return currencyFormatter(currency).format(value);
 }
 
 export function formatPercentage(
@@ -53,12 +81,7 @@ export function formatTransactionDate(
         return "Invalid date";
     }
 
-    return new Intl.DateTimeFormat("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        timeZone: "UTC",
-    }).format(value);
+    return transactionDateFormatter.format(value);
 }
 
 export function formatCompactCurrency(
@@ -70,10 +93,5 @@ export function formatCompactCurrency(
         return "—";
     }
 
-    return new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        notation: "compact",
-        maximumFractionDigits: 1,
-    }).format(value);
+    return compactCurrencyFormatter.format(value);
 }

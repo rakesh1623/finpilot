@@ -1,5 +1,5 @@
 
-import { Prisma } from "../../../generated/prisma/index.js";
+import { readFinancialSearch } from "../queries/financial-read-models.js";
 import { prisma } from "../../lib/prisma.js";
 import { REGULAR_EXPENSE_SCOPE } from "../analytics/financial-scope.js";
 import {
@@ -205,88 +205,7 @@ export async function searchFinancialTransactions(
         ]
         : undefined;
 
-    const where: Prisma.TransactionWhereInput = {
-        userId,
-        currency: CURRENCY,
-
-        ...(input.type && {
-            type: input.type,
-        }),
-
-        ...(input.month !== null &&
-            input.year !== null && {
-            transactionDate: monthRange(
-                input.year,
-                input.month
-            ),
-        }),
-
-        ...(matchedNature
-            ? {
-                nature: matchedNature,
-            }
-            : {
-                OR: [
-                    {
-                        description: {
-                            contains: search,
-                            mode: "insensitive",
-                        },
-                    },
-                    {
-                        merchant: {
-                            contains: search,
-                            mode: "insensitive",
-                        },
-                    },
-                    {
-                        category: {
-                            is: {
-                                name: {
-                                    contains: search,
-                                    mode: "insensitive",
-                                },
-                            },
-                        },
-                    },
-                ],
-            }),
-    };
-
-    const [transactions, summary] =
-        await prisma.$transaction([
-            prisma.transaction.findMany({
-                where,
-                take: input.limit,
-                orderBy: [
-                    { transactionDate: "desc" },
-                    { id: "desc" },
-                ],
-                select: {
-                    id: true,
-                    amount: true,
-                    description: true,
-                    merchant: true,
-                    type: true,
-
-                    // NEW
-                    nature: true,
-                    paymentMethod: true,
-
-                    transactionDate: true,
-                    category: {
-                        select: { name: true },
-                    },
-                },
-            }),
-
-            prisma.transaction.groupBy({
-                by: ["type", "nature"],
-                where,
-                _sum: { amount: true },
-                _count: { _all: true },
-            }),
-        ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const { transactions, summary } = await readFinancialSearch(userId, input, matchedNature);
 
     const totals = summarizeFinancialGroups(summary);
     const totalMatches = totals.transactionCount;

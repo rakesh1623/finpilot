@@ -25,10 +25,11 @@ const transactionFields = {
 
 export const createTransactionSchema = z.object(
     transactionFields
-);
+).strict();
 
 export const updateTransactionSchema = z
-    .object(transactionFields)
+    .object({ ...transactionFields, currency: z.string().regex(/^[A-Z]{3}$/) })
+    .strict()
     .partial()
     .refine(
         (data) => Object.keys(data).length > 0,

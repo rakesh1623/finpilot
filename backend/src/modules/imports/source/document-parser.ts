@@ -115,7 +115,8 @@ export async function parseImportDocument(
         return {
             rows: await parseTransactionFile(
                 filename,
-                buffer
+                buffer,
+                spreadsheet
             ),
 
             documentType,

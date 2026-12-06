@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 
 import {
     RefreshCw,
@@ -65,6 +65,14 @@ import {
     CashFlowSummary,
 } from "./cash-flow-summary";
 
+const MemoFinancialSummary = memo(FinancialSummary);
+const MemoCashFlowSummary = memo(CashFlowSummary);
+const MemoLazyMonthlyTrends = memo(LazyMonthlyTrends);
+const MemoLazySpendingBreakdown = memo(LazySpendingBreakdown);
+const MemoBudgetUtilization = memo(BudgetUtilization);
+const MemoRecentTransactions = memo(RecentTransactions);
+const MemoDashboardFilters = memo(DashboardFilters);
+
 const QUERY_OPTIONS = {
     refetchOnFocus: true,
     refetchOnReconnect: true,
@@ -118,6 +126,17 @@ export function FinancialDashboard() {
             QUERY_OPTIONS
         );
 
+    const { refetch: refetchOverview } = overviewQuery;
+    const retryOverview = useCallback(() => { void refetchOverview(); }, [refetchOverview]);
+    const { refetch: refetchCategories } = categoriesQuery;
+    const retryCategories = useCallback(() => { void refetchCategories(); }, [refetchCategories]);
+    const { refetch: refetchTrends } = trendsQuery;
+    const retryTrends = useCallback(() => { void refetchTrends(); }, [refetchTrends]);
+    const { refetch: refetchBudgets } = budgetsQuery;
+    const retryBudgets = useCallback(() => { void refetchBudgets(); }, [refetchBudgets]);
+    const { refetch: refetchRecent } = recentQuery;
+    const retryRecent = useCallback(() => { void refetchRecent(); }, [refetchRecent]);
+
     const isRefreshing =
         overviewQuery.isFetching ||
         categoriesQuery.isFetching ||
@@ -149,7 +168,7 @@ export function FinancialDashboard() {
                 description={`Welcome back, ${firstName}. Here's your financial overview.`}
                 actions={
                     <>
-                        <DashboardFilters
+                        <MemoDashboardFilters
                             period={period}
                             onChange={setPeriod}
                         />
@@ -184,7 +203,7 @@ export function FinancialDashboard() {
                 </p>
             </div>
 
-            <FinancialSummary
+            <MemoFinancialSummary
                 period={period}
                 data={
                     overviewQuery.currentData?.data
@@ -195,20 +214,18 @@ export function FinancialDashboard() {
                 }
                 isError={overviewQuery.isError}
                 error={overviewQuery.error}
-                onRetry={() =>
-                    void overviewQuery.refetch()
-                }
+                onRetry={retryOverview}
             />
 
             {overviewQuery.currentData?.data.cashFlow && (
-                <CashFlowSummary
+                <MemoCashFlowSummary
                     data={
                         overviewQuery.currentData.data.cashFlow
                     }
                 />
             )}
 
-            <LazyMonthlyTrends
+            <MemoLazyMonthlyTrends
                 data={
                     trendsQuery.currentData?.data
                 }
@@ -220,13 +237,11 @@ export function FinancialDashboard() {
                 }
                 isError={trendsQuery.isError}
                 error={trendsQuery.error}
-                onRetry={() =>
-                    void trendsQuery.refetch()
-                }
+                onRetry={retryTrends}
             />
 
             <div className="grid min-w-0 gap-6 xl:grid-cols-2">
-                <LazySpendingBreakdown
+                <MemoLazySpendingBreakdown
                     data={
                         categoriesQuery.currentData?.data
                     }
@@ -236,12 +251,10 @@ export function FinancialDashboard() {
                     }
                     isError={categoriesQuery.isError}
                     error={categoriesQuery.error}
-                    onRetry={() =>
-                        void categoriesQuery.refetch()
-                    }
+                    onRetry={retryCategories}
                 />
 
-                <BudgetUtilization
+                <MemoBudgetUtilization
                     data={
                         budgetsQuery.currentData?.data
                     }
@@ -251,13 +264,11 @@ export function FinancialDashboard() {
                     }
                     isError={budgetsQuery.isError}
                     error={budgetsQuery.error}
-                    onRetry={() =>
-                        void budgetsQuery.refetch()
-                    }
+                    onRetry={retryBudgets}
                 />
             </div>
 
-            <RecentTransactions
+            <MemoRecentTransactions
                 data={recentQuery.currentData?.data.transactions}
                 isLoading={
                     recentQuery.isFetching &&
@@ -265,9 +276,7 @@ export function FinancialDashboard() {
                 }
                 isError={recentQuery.isError}
                 error={recentQuery.error}
-                onRetry={() =>
-                    void recentQuery.refetch()
-                }
+                onRetry={retryRecent}
             />
 
             <p className="text-center text-xs text-muted-foreground">

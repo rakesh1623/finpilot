@@ -213,12 +213,12 @@ export function RegisterForm() {
                         <p
                             id="password-help"
                             className={`text-xs ${errors.password
-                                    ? "text-destructive"
-                                    : "text-muted-foreground"
+                                ? "text-destructive"
+                                : "text-muted-foreground"
                                 }`}
                         >
                             {errors.password?.message ??
-                                "Use at least 8 characters."}
+                                "Use at least 15 characters (maximum 72 UTF-8 bytes)."}
                         </p>
                     </div>
 

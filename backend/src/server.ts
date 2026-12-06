@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 
 import app from "./app.js";
 import { env } from "./config/env.js";
@@ -9,13 +10,14 @@ async function startServer() {
 
         console.log("PostgreSQL connected successfully");
 
-        app.listen(env.PORT, () => {
+        const server = createServer({ headersTimeout: 15_000, requestTimeout: 60_000, connectionsCheckingInterval: 5_000 }, app);
+        server.listen(env.PORT, () => {
             console.log(
                 `FinPilot API running on http://localhost:${env.PORT}`
             );
         });
-    } catch (error) {
-        console.error("Server startup failed:", error);
+    } catch {
+        console.error("Server startup failed. Check configuration and database connectivity.");
         await prisma.$disconnect();
         process.exit(1);
     }

@@ -1,3 +1,4 @@
+import { apiProtection as protection } from "../../middleware/api-protection.middleware.js";
 
 import { Router } from "express";
 import { authenticate } from "../../middleware/auth.middleware.js";
@@ -12,7 +13,7 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, protection.user);
 
 router.route("/")
     .post(create)

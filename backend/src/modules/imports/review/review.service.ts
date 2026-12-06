@@ -569,7 +569,7 @@ async function applyReviewAction(
 
     const updatedRow =
         await db.transactionImport.findUniqueOrThrow({
-            where: { id: rowId },
+            where: { id: rowId, importBatchId: batchId, importBatch: { userId } },
         });
 
     return serializeReviewRow(updatedRow);

@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -8,17 +7,11 @@ import {
 
 import { useRouter } from "next/navigation";
 
-import {
-  useAppSelector,
-} from "@/store/hooks";
+import { useAppSelector } from "@/store/hooks";
 
-import {
-  FullPageLoader,
-} from "@/components/shared/full-page-loader";
+import { FullPageLoader } from "@/components/shared/full-page-loader";
 
-import {
-  AppShell,
-} from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/app-shell";
 
 export default function DashboardLayout({
   children,
@@ -31,13 +24,17 @@ export default function DashboardLayout({
     (state) => state.auth.status
   );
 
+  const userId = useAppSelector(
+    (state) => state.auth.user?.id
+  );
+
   useEffect(() => {
     if (status === "unauthenticated") {
       router.replace("/login");
     }
   }, [status, router]);
 
-  if (status !== "authenticated") {
+  if (status !== "authenticated" || !userId) {
     return (
       <FullPageLoader
         message="Verifying access..."
@@ -46,7 +43,7 @@ export default function DashboardLayout({
   }
 
   return (
-    <AppShell>
+    <AppShell key={userId}>
       {children}
     </AppShell>
   );

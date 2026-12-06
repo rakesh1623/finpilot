@@ -36,8 +36,8 @@ import {
 } from "@/components/ui/select";
 
 import {
-    useGetCategoriesQuery,
-} from "@/features/categories/categoryApi";
+    useCategoryOptions,
+} from "@/features/categories/use-category-options";
 
 import {
     useCreateTransactionMutation,
@@ -100,13 +100,7 @@ export function TransactionDialog({
         name: "type",
     });
 
-    const categoryQuery = useGetCategoriesQuery(
-        { type: selectedType },
-        { skip: !open }
-    );
-
-    const categories =
-        categoryQuery.currentData?.data.categories ?? [];
+    const { query: categoryQuery, categories } = useCategoryOptions(selectedType, !open);
 
     const busy =
         isSubmitting ||

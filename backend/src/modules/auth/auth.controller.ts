@@ -10,6 +10,8 @@ import {
 import { loginSchema, registerSchema } from "./auth.validation.js";
 import { readAuthToken } from "./auth-policy.js";
 import { AppError } from "../../utils/AppError.js";
+import { env } from "../../config/env.js";
+import { verifySessionToken } from "./session-token.js";
 
 import {
     setAuthCookie,
@@ -90,6 +92,17 @@ export async function logout(req: Request, res: Response) {
     } catch { /* invalid header */ }
     const cookie = readAuthToken(undefined, req.cookies?.[AUTH_COOKIE_NAME]);
     if (cookie) tokens.add(cookie);
+    const expectedUser = req.get("x-finpilot-user-id");
+    if (expectedUser !== undefined) {
+        for (const token of tokens) {
+            let owner: string;
+            try { owner = verifySessionToken(token, env.JWT_SECRET).sub; }
+            catch { continue; } // Invalid/expired tokens are already unusable.
+            if (owner !== expectedUser) {
+                throw new AppError(401, "Session account changed. Please sign in again");
+            }
+        }
+    }
     for (const token of tokens) await revokeSessionToken(token);
     // Do not claim success if database revocation failed.
     clearAuthCookie(res);

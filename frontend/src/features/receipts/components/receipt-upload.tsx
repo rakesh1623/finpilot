@@ -371,6 +371,17 @@ export function ReceiptUpload() {
                         </div>
                     )}
 
+                    <div className="flex items-start gap-2 rounded-lg bg-muted/30 p-3">
+                        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal-500" />
+                        <p className="text-xs text-muted-foreground">
+                            Selecting Scan with AI sends a resized copy of your image
+                            to OpenAI for extraction. Crop or cover sensitive information
+                            before uploading, including account and card numbers, OTPs and PINs.
+                            FinPilot does not save the original image, but extracted fields
+                            and review data are saved under a generic filename. Review the result before confirming.
+                        </p>
+                    </div>
+
                     <Button
                         type="submit"
                         className="w-full"
@@ -387,19 +398,7 @@ export function ReceiptUpload() {
                             : "Scan with AI"}
                     </Button>
 
-                    <div className="flex items-start gap-2 rounded-lg bg-muted/30 p-3">
-                        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal-500" />
 
-                        <p className="text-xs text-muted-foreground">
-                            Your image is processed by our
-                            AI service. FinPilot does not
-                            permanently store the original
-                            image. Avoid uploading receipts
-                            containing sensitive account
-                            credentials. Review all extracted
-                            information before confirming.
-                        </p>
-                    </div>
                 </form>
             </CardContent>
         </Card>

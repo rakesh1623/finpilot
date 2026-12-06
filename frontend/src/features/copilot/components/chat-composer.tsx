@@ -140,7 +140,7 @@ export function ChatComposer({
                 </div>
 
                 <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                    AI can make mistakes. Verify important financial information.
+                    Your messages, recent conversation context and relevant financial tool results may be sent to OpenAI. Do not enter passwords, OTPs, PINs or full account/card numbers. AI can make mistakes; verify important financial information.
                 </p>
 
             </form>

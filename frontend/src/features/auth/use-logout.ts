@@ -1,6 +1,7 @@
 
 "use client";
 
+import { useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { toast } from "sonner";
@@ -9,15 +10,9 @@ import {
     useLogoutMutation,
 } from "./authApi";
 
-import { logout } from "./authSlice";
-
 import {
-    useAppDispatch,
+    useAppStore,
 } from "@/store/hooks";
-
-import {
-    baseApi,
-} from "@/store/api/baseApi";
 
 import {
     getApiErrorMessage,
@@ -26,22 +21,21 @@ import {
 export function useLogout() {
     const router = useRouter();
 
-    const dispatch = useAppDispatch();
+    const store = useAppStore();
+    const inFlight = useRef(false);
 
     const [logoutUser, { isLoading }] =
         useLogoutMutation();
 
     async function signOut() {
-        if (isLoading) return;
+        if (inFlight.current) return;
+        inFlight.current = true;
 
         try {
             await logoutUser().unwrap();
 
-            dispatch(logout());
-
-            dispatch(
-                baseApi.util.resetApiState()
-            );
+            // baseApi owns logout and cache reset. Do not clear a newer session.
+            if (store.getState().auth.status !== "unauthenticated") return;
 
             toast.success(
                 "Logged out successfully"
@@ -49,12 +43,18 @@ export function useLogout() {
 
             router.replace("/login");
         } catch (error) {
+            if (store.getState().auth.status === "unauthenticated") {
+                router.replace("/login");
+                return;
+            }
             toast.error(
                 getApiErrorMessage(
                     error,
                     "Logout failed. Please try again."
                 )
             );
+        } finally {
+            inFlight.current = false;
         }
     }
 

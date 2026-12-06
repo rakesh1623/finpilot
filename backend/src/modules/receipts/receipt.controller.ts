@@ -1,3 +1,4 @@
+import { receiptFilename } from "../../utils/upload-policy.js";
 
 import type {
     Request,
@@ -34,7 +35,7 @@ export async function scan(
 
     const result = await scanReceipt(
         req.user!.userId,
-        req.file.originalname,
+        receiptFilename(req.file.buffer, req.file.mimetype),
         req.file.buffer
     );
 

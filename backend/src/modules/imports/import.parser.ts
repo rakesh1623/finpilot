@@ -1,5 +1,7 @@
 
 import path from "node:path";
+import { AppError } from "../../utils/AppError.js";
+import { normalizeDate } from "./spreadsheet/spreadsheet.normalizer.js";
 
 import {
     parseTransactionFile as parseLegacyFile,
@@ -19,6 +21,7 @@ import {
 
 import type {
     ParsedImportRow,
+    SpreadsheetData,
 } from "./spreadsheet/spreadsheet.types.js";
 
 import {
@@ -31,7 +34,8 @@ export type {
 
 export async function parseTransactionFile(
     filename: string,
-    buffer: Buffer
+    buffer: Buffer,
+    preRead?: SpreadsheetData
 ): Promise<ParsedImportRow[]> {
     const extension = path
         .extname(filename)
@@ -45,7 +49,7 @@ export async function parseTransactionFile(
         return result.rows;
     }
 
-    const spreadsheet = readSpreadsheet(
+    const spreadsheet = preRead ?? readSpreadsheet(
         filename,
         buffer
     );
@@ -87,20 +91,36 @@ export async function parseTransactionFile(
                 )
             );
 
-    if (
-        isLegacyTemplate &&
-        (
-            extension === ".csv" ||
-            extension === ".xlsx"
-        )
-    ) {
+    if (isLegacyTemplate && extension === ".csv") {
         return parseLegacyFile(
             filename,
             buffer
         );
     }
 
-    return parseFlexibleSpreadsheet(
-        spreadsheet
-    );
+    if (isLegacyTemplate && extension === ".xlsx") {
+        // Reuse the bounded first-sheet representation instead of loading every sheet
+        // a second time with ExcelJS. Preserve canonical template field names and row IDs.
+        const nonEmpty = headers.filter(Boolean);
+        if (new Set(nonEmpty).size !== nonEmpty.length) throw new AppError(400, "Duplicate column headers");
+        const rows: ParsedImportRow[] = [];
+        for (let i = 1; i < spreadsheet.rows.length; i++) {
+            const row = spreadsheet.rows[i];
+            const rawData: Record<string, string> = Object.create(null);
+            headers.forEach((header, j) => {
+                if (!header) return;
+                const cell = row[j];
+                rawData[header] = header === "date" && typeof cell === "number"
+                    ? normalizeDate(cell, true, spreadsheet.date1904)
+                    : String(cell ?? "").trim();
+            });
+            if (Object.values(rawData).every(value => value === "")) continue;
+            if (Object.values(rawData).includes("[UNSUPPORTED_CELL]")) rawData.amount = "";
+            rows.push({ rowNumber: i + 1, rawData });
+            if (rows.length > 1000) throw new AppError(400, "Maximum 1000 transactions are allowed");
+        }
+        if (!rows.length) throw new AppError(400, "File contains no transactions");
+        return rows;
+    }
+    return parseFlexibleSpreadsheet(spreadsheet);
 }

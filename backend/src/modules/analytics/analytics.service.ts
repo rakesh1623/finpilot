@@ -4,11 +4,7 @@ import {
     toPaise, formatPaise, budgetMetrics,
 } from "../../utils/financial-math.js";
 import { compareMoney } from "../../utils/financial-summary.js";
-import { prisma } from "../../lib/prisma.js";
-import {
-    REGULAR_FINANCIAL_SCOPE,
-    REGULAR_EXPENSE_SCOPE,
-} from "./financial-scope.js";
+import { readCategorySpending, readMonthlyGroups, readBudgetSpending, readRecentTransactions } from "../queries/financial-read-models.js";
 
 import {
     getCashFlowSummary,
@@ -65,48 +61,15 @@ export async function getCategoryBreakdown(
     userId: string,
     period: Period
 ) {
-    const grouped = await prisma.transaction.groupBy({
-        by: ["categoryId"],
-        where: {
-            userId,
-            currency: CURRENCY,
-
-            ...REGULAR_EXPENSE_SCOPE,
-
-            transactionDate: monthRange(period.year, period.month),
-        },
-        _sum: { amount: true },
-        _count: { _all: true },
-    });
-
-    const categoryIds = grouped
-        .map(g => g.categoryId)
-        .filter((id): id is string => id !== null);
-
-    const categories = await prisma.category.findMany({
-        where: { id: { in: categoryIds } },
-        select: { id: true, name: true },
-    });
-
-    const names = new Map(
-        categories.map(c => [c.id, c.name])
-    );
-
-    const total = sumMoney(grouped.map(row => row._sum.amount ?? ZERO));
-
-    const breakdown = grouped.map(row => {
-        const amount = row._sum.amount ?? ZERO;
-
-        return {
-            categoryId: row.categoryId,
-            categoryName: row.categoryId
-                ? names.get(row.categoryId) ?? "Unknown"
-                : "Uncategorized",
-            amount: money(amount),
-            transactionCount: row._count._all,
-            percentage: percentage(amount, total) ?? 0,
-        };
-    });
+    const grouped = await readCategorySpending(userId, period);
+    const total = sumMoney(grouped.map(row => row.amount));
+    const breakdown = grouped.map(row => ({
+        categoryId: row.categoryId,
+        categoryName: row.categoryId ? row.categoryName ?? "Unknown" : "Uncategorized",
+        amount: money(row.amount),
+        transactionCount: row.transactionCount,
+        percentage: percentage(row.amount, total) ?? 0,
+    }));
 
     breakdown.sort(
         (a, b) => compareMoney(b.amount, a.amount)
@@ -132,18 +95,7 @@ export async function getMonthlyTrends(
         Date.UTC(period.year, period.month - period.months, 1)
     );
 
-    const grouped = await prisma.transaction.groupBy({
-        by: ["type", "transactionDate"],
-        where: {
-            userId,
-            currency: CURRENCY,
-
-            ...REGULAR_FINANCIAL_SCOPE,
-
-            transactionDate: { gte: start, lt: end },
-        },
-        _sum: { amount: true },
-    });
+    const grouped = await readMonthlyGroups(userId, start, end);
 
     const result = [];
 
@@ -159,7 +111,7 @@ export async function getMonthlyTrends(
         let expenses = 0n;
 
         for (const row of grouped) {
-            const transactionDate = row.transactionDate;
+            const transactionDate = row.monthStart;
 
             if (
                 transactionDate.getUTCFullYear() !== year ||
@@ -168,7 +120,7 @@ export async function getMonthlyTrends(
                 continue;
             }
 
-            const amount = toPaise(row._sum.amount ?? ZERO);
+            const amount = toPaise(row.amount);
 
             if (row.type === "INCOME") {
                 income += amount;
@@ -201,53 +153,13 @@ export async function getBudgetAnalytics(
     userId: string,
     period: Period
 ) {
-    const budgets = await prisma.budget.findMany({
-        where: {
-            userId,
-            month: period.month,
-            year: period.year,
-        },
-        include: {
-            category: {
-                select: { id: true, name: true },
-            },
-        },
-    });
-
-    const spending = await prisma.transaction.groupBy({
-        by: ["categoryId"],
-        where: {
-            userId,
-            currency: CURRENCY,
-
-            ...REGULAR_EXPENSE_SCOPE,
-
-            transactionDate: monthRange(period.year, period.month),
-            categoryId: {
-                in: budgets.map(b => b.categoryId),
-            },
-        },
-        _sum: { amount: true },
-    });
-
-    const spentByCategory = new Map(
-        spending.map(s => [
-            s.categoryId,
-            s._sum.amount ?? ZERO,
-        ])
-    );
-
-    const result = budgets.map(budget => {
-        const spent =
-            spentByCategory.get(budget.categoryId) ?? ZERO;
-
-        return {
-            id: budget.id,
-            category: budget.category,
-            monthlyLimit: money(budget.monthlyLimit),
-            ...budgetMetrics(spent, budget.monthlyLimit),
-        };
-    });
+    const budgets = await readBudgetSpending(userId, period);
+    const result = budgets.map(budget => ({
+        id: budget.id,
+        category: { id: budget.categoryId, name: budget.categoryName },
+        monthlyLimit: money(budget.monthlyLimit),
+        ...budgetMetrics(budget.spent, budget.monthlyLimit),
+    }));
 
     return {
         period,
@@ -260,17 +172,5 @@ export async function getRecentTransactions(
     userId: string,
     limit: number
 ) {
-    return prisma.transaction.findMany({
-        where: { userId },
-        take: limit,
-        orderBy: [
-            { transactionDate: "desc" },
-            { createdAt: "desc" },
-        ],
-        include: {
-            category: {
-                select: { id: true, name: true },
-            },
-        },
-    });
+    return readRecentTransactions(userId, limit);
 }

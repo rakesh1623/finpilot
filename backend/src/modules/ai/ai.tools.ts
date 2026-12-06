@@ -1,14 +1,7 @@
 
 import type OpenAI from "openai";
-import { z } from "zod";
-
-import {
-    toolPeriodSchema,
-    compareSpendingSchema,
-    spendingTrendsSchema,
-    searchTransactionsSchema,
-    topExpensesSchema,
-} from "./ai.validation.js";
+import { isFinancialToolName, type FinancialToolName } from "./ai-security.js";
+import { parseFinancialToolInput } from "./ai-tool-input.js";
 
 import {
     getOverview,
@@ -55,7 +48,7 @@ const trendsProperties = {
 };
 
 function defineTool(
-    name: string,
+    name: FinancialToolName,
     description: string,
     properties: Record<string, unknown>
 ): OpenAI.Responses.Tool {
@@ -161,84 +154,18 @@ export async function executeFinancialTool(
     rawArguments: string,
     userId: string
 ): Promise<unknown> {
-    let parsed: unknown;
-
-    try {
-        parsed = JSON.parse(rawArguments);
-    } catch {
-        return { error: "Invalid tool arguments" };
-    }
-
-    try {
-        switch (name) {
-            case "get_financial_overview":
-                return await getOverview(
-                    userId,
-                    toolPeriodSchema.parse(parsed)
-                );
-
-            case "get_category_spending":
-                return await getCategoryBreakdown(
-                    userId,
-                    toolPeriodSchema.parse(parsed)
-                );
-
-            case "get_budget_status":
-                return await getBudgetAnalytics(
-                    userId,
-                    toolPeriodSchema.parse(parsed)
-                );
-
-            case "compare_monthly_spending":
-                return await compareMonthlySpending(
-                    userId,
-                    compareSpendingSchema.parse(parsed)
-                );
-
-            case "get_spending_trends":
-                return await getSpendingTrends(
-                    userId,
-                    spendingTrendsSchema.parse(parsed)
-                );
-
-            case "search_transactions":
-                return await searchFinancialTransactions(
-                    userId,
-                    searchTransactionsSchema.parse(parsed)
-                );
-
-            case "get_top_expenses":
-                return await getTopExpenses(
-                    userId,
-                    topExpensesSchema.parse(parsed)
-                );
-
-            case "get_budget_recommendations":
-                return await getBudgetRecommendations(
-                    userId,
-                    toolPeriodSchema.parse(parsed)
-                );
-
-            case "get_savings_analysis":
-                return await getSavingsAnalysis(
-                    userId,
-                    spendingTrendsSchema.parse(parsed)
-                );
-
-            default:
-                return { error: "Unknown financial tool" };
-        }
-    } catch (error) {
-        if (error instanceof z.ZodError) {
-            return {
-                error: "Invalid tool arguments",
-                issues: error.issues.map((issue) => ({
-                    field: issue.path.join("."),
-                    message: issue.message,
-                })),
-            };
-        }
-
-        throw error;
+    if (!isFinancialToolName(name)) return { error: "Unknown financial tool" };
+    const call = parseFinancialToolInput(name, rawArguments);
+    if (!call) return { error: "Invalid tool arguments" };
+    switch (call.name) {
+        case "get_financial_overview": return getOverview(userId, call.input);
+        case "get_category_spending": return getCategoryBreakdown(userId, call.input);
+        case "get_budget_status": return getBudgetAnalytics(userId, call.input);
+        case "compare_monthly_spending": return compareMonthlySpending(userId, call.input);
+        case "get_spending_trends": return getSpendingTrends(userId, call.input);
+        case "search_transactions": return searchFinancialTransactions(userId, call.input);
+        case "get_top_expenses": return getTopExpenses(userId, call.input);
+        case "get_budget_recommendations": return getBudgetRecommendations(userId, call.input);
+        case "get_savings_analysis": return getSavingsAnalysis(userId, call.input);
     }
 }

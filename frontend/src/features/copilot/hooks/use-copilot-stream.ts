@@ -7,7 +7,8 @@ import {
     useState,
 } from "react";
 
-import { useAppDispatch } from "@/store/hooks";
+import { useAppDispatch, useAppStore } from "@/store/hooks";
+import { logout } from "@/features/auth/authSlice";
 import { baseApi } from "@/store/api/baseApi";
 
 import {
@@ -87,6 +88,7 @@ function parseDonePayload(
 
 export function useCopilotStream() {
     const dispatch = useAppDispatch();
+    const store = useAppStore();
 
     const [state, setState] =
         useState<StreamState>(INITIAL_STATE);
@@ -142,7 +144,17 @@ export function useCopilotStream() {
                 return null;
             }
 
+            const startedAuth = store.getState().auth;
+            if (!startedAuth.isAuthenticated || !startedAuth.user) return null;
+            const expectedUser = startedAuth.user.id;
+            const isCurrent = () => store.getState().auth === startedAuth;
             const controller = new AbortController();
+            const unsubscribe = store.subscribe(() => {
+                if (!isCurrent()) {
+                    controller.abort();
+                    updateState(() => INITIAL_STATE);
+                }
+            });
 
             controllerRef.current = controller;
 
@@ -172,6 +184,7 @@ export function useCopilotStream() {
             }));
 
             function handleFrame(frame: string) {
+                if (!isCurrent()) throw new Error("Session changed");
                 const parsed = parseSSEEvent(frame);
 
                 if (!parsed) {
@@ -355,6 +368,7 @@ export function useCopilotStream() {
                             "Content-Type": "application/json",
                             Accept: "text/event-stream",
                             "x-auth-mode": "cookie",
+                            "x-finpilot-user-id": expectedUser,
                         },
 
                         body: JSON.stringify(request),
@@ -365,6 +379,12 @@ export function useCopilotStream() {
                     }
                 );
 
+                if (!isCurrent()) return null;
+                if (response.status === 401) {
+                    dispatch(logout());
+                    dispatch(baseApi.util.resetApiState());
+                    return null;
+                }
                 if (!response.ok) {
                     const body = await response
                         .json()
@@ -423,8 +443,9 @@ export function useCopilotStream() {
                     );
                 }
 
-                return finalResult;
+                return isCurrent() ? finalResult : null;
             } catch (error) {
+                if (!isCurrent()) return null;
                 // If a valid done event arrived, the exchange
                 // has already been completed by the server.
                 if (finalResult) {
@@ -461,6 +482,7 @@ export function useCopilotStream() {
 
                 return null;
             } finally {
+                unsubscribe();
                 clearTimeout(timeoutId);
 
                 if (reader) {
@@ -474,7 +496,7 @@ export function useCopilotStream() {
                 // Refresh history even after a disconnect:
                 // the server may have saved an exchange before
                 // the browser received the completion event.
-                dispatch(
+                if (isCurrent()) dispatch(
                     baseApi.util.invalidateTags([
                         {
                             type: "Conversation",
@@ -493,7 +515,7 @@ export function useCopilotStream() {
                 );
             }
         },
-        [dispatch, updateState]
+        [dispatch, store, updateState]
     );
 
     return {

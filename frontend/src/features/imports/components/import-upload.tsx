@@ -349,6 +349,12 @@ export function ImportUpload() {
                         </div>
                     )}
 
+                    <p className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
+                        Statements are parsed by FinPilot, not sent to OpenAI during import.
+                        The original file is not saved, but transaction rows, narration,
+                        references and review data are stored. New uploads use a generic
+                        filename. Only upload statements you are authorized to use.
+                    </p>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <Button
                             type="button"

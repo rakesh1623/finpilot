@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:performance": "node --experimental-strip-types --test --test-timeout=30000 tests/performance-contract.test.mjs tests/performance-runtime.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",

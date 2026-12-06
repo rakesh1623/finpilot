@@ -1,3 +1,4 @@
+import { apiProtection as protection } from "../../middleware/api-protection.middleware.js";
 
 import { Router } from "express";
 
@@ -14,11 +15,11 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, protection.user);
 
-router.post("/chat", chat);
+router.post("/chat", protection.aiMinute, protection.aiHour, protection.aiWork(chat));
 
-router.post("/chat/stream", streamChat);
+router.post("/chat/stream", protection.aiMinute, protection.aiHour, protection.aiWork(streamChat));
 
 router.get("/conversations", getConversations);
 

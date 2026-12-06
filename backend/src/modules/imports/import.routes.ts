@@ -1,3 +1,5 @@
+import { withMultipart } from "../../middleware/multipart.middleware.js";
+import { apiProtection as protection } from "../../middleware/api-protection.middleware.js";
 
 import { Router } from "express";
 
@@ -25,7 +27,7 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, protection.user);
 
 router.get(
     "/:batchId/reviews",
@@ -44,15 +46,16 @@ router.patch(
 
 router.post(
     "/upload",
-    uploadTransactionFile.single("file"),
-    upload
+    protection.importMinute,
+    protection.importHour,
+    protection.importWork(withMultipart(uploadTransactionFile, upload))
 );
 
 router.get("/", getAll);
 
 router.get("/:id", getPreview);
 
-router.post("/:id/confirm", confirm);
+router.post("/:id/confirm", protection.confirm, protection.importWork(confirm));
 
 router.delete("/:id", remove);
 

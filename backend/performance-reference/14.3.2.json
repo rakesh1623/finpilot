@@ -1,0 +1,933 @@
+{
+  "version": 1,
+  "runId": "fd3cf9d3-502b-4a0d-acba-d1322f78fd61",
+  "startedAt": "2026-12-05T17:54:26.054Z",
+  "nodeVersion": "v24.14.1",
+  "period": {
+    "month": 11,
+    "year": 2026
+  },
+  "samplesPerScenario": 20,
+  "fixtureSizes": [
+    1000,
+    10000
+  ],
+  "workloads": [
+    {
+      "transactions": 1000,
+      "insertMs": 2789.56,
+      "scenarios": [
+        {
+          "label": "dashboard.overview",
+          "firstMs": 243.97,
+          "count": 20,
+          "minMs": 233.9,
+          "medianMs": 236.71,
+          "p95Ms": 241.38,
+          "maxMs": 470.86,
+          "meanMs": 248.57,
+          "responseBytes": 563,
+          "samplesMs": [
+            236.47,
+            237.02,
+            236.77,
+            236.68,
+            238.43,
+            237.23,
+            236.34,
+            236.2,
+            236.24,
+            233.9,
+            236.74,
+            236.02,
+            235.64,
+            238.24,
+            241.38,
+            237.14,
+            238.92,
+            235.4,
+            470.86,
+            235.8
+          ]
+        },
+        {
+          "label": "dashboard.categories",
+          "firstMs": 476.09,
+          "count": 20,
+          "minMs": 234.96,
+          "medianMs": 236.18,
+          "p95Ms": 241.76,
+          "maxMs": 253.98,
+          "meanMs": 237.7,
+          "responseBytes": 684,
+          "samplesMs": [
+            235.57,
+            236.46,
+            237.65,
+            235.51,
+            234.96,
+            240,
+            238.3,
+            253.98,
+            237.12,
+            237.38,
+            235.27,
+            237.53,
+            235.9,
+            235.89,
+            237.99,
+            235.89,
+            235.76,
+            241.76,
+            235.67,
+            235.51
+          ]
+        },
+        {
+          "label": "dashboard.trends12",
+          "firstMs": 595.43,
+          "count": 20,
+          "minMs": 235.05,
+          "medianMs": 237.75,
+          "p95Ms": 240.17,
+          "maxMs": 241.86,
+          "meanMs": 237.95,
+          "responseBytes": 1328,
+          "samplesMs": [
+            240.17,
+            239.38,
+            238.66,
+            237.56,
+            237.96,
+            237.07,
+            237.65,
+            237.29,
+            235.3,
+            237.86,
+            238.35,
+            235.05,
+            237.49,
+            235.44,
+            241.86,
+            237.1,
+            238.54,
+            239.82,
+            237.2,
+            239.31
+          ]
+        },
+        {
+          "label": "dashboard.budgets",
+          "firstMs": 472.4,
+          "count": 20,
+          "minMs": 234.78,
+          "medianMs": 236.59,
+          "p95Ms": 240.24,
+          "maxMs": 469.89,
+          "meanMs": 248.52,
+          "responseBytes": 1018,
+          "samplesMs": [
+            237.57,
+            236.97,
+            235.99,
+            236.5,
+            234.78,
+            236.68,
+            237.01,
+            239.82,
+            235.74,
+            235.36,
+            235.64,
+            235.56,
+            469.89,
+            236.44,
+            240.24,
+            235.46,
+            236.48,
+            236.89,
+            239,
+            238.42
+          ]
+        },
+        {
+          "label": "dashboard.recent",
+          "firstMs": 469.09,
+          "count": 20,
+          "minMs": 233.29,
+          "medianMs": 234.85,
+          "p95Ms": 238.76,
+          "maxMs": 239.98,
+          "meanMs": 235.37,
+          "responseBytes": 2913,
+          "samplesMs": [
+            235.43,
+            235.61,
+            238.76,
+            234.52,
+            236.95,
+            236.55,
+            234.74,
+            234.69,
+            235.06,
+            235.84,
+            239.98,
+            234.36,
+            233.29,
+            234.38,
+            234.65,
+            233.58,
+            234.04,
+            234.79,
+            234.9,
+            235.38
+          ]
+        },
+        {
+          "label": "transactions.firstPage",
+          "firstMs": 234.56,
+          "count": 20,
+          "minMs": 233.97,
+          "medianMs": 234.95,
+          "p95Ms": 235.91,
+          "maxMs": 238.57,
+          "meanMs": 235.11,
+          "responseBytes": 13606,
+          "samplesMs": [
+            235.32,
+            234.65,
+            235.25,
+            234.88,
+            235.43,
+            235.91,
+            234.83,
+            234.11,
+            238.57,
+            233.97,
+            235.86,
+            235.54,
+            234.95,
+            234,
+            234.51,
+            234.73,
+            234.96,
+            235.16,
+            235.14,
+            234.51
+          ]
+        },
+        {
+          "label": "transactions.deepPage",
+          "firstMs": 235.08,
+          "count": 20,
+          "minMs": 234.25,
+          "medianMs": 235.63,
+          "p95Ms": 239.73,
+          "maxMs": 479.31,
+          "meanMs": 247.82,
+          "responseBytes": 13805,
+          "samplesMs": [
+            237.02,
+            234.59,
+            235.57,
+            234.62,
+            235.7,
+            235.9,
+            235.81,
+            236.42,
+            234.59,
+            479.31,
+            236.8,
+            234.37,
+            236.09,
+            235.08,
+            234.81,
+            239.73,
+            234.25,
+            234.7,
+            234.67,
+            236.32
+          ]
+        },
+        {
+          "label": "transactions.search",
+          "firstMs": 468.84,
+          "count": 20,
+          "minMs": 234.49,
+          "medianMs": 235.45,
+          "p95Ms": 237.95,
+          "maxMs": 239.06,
+          "meanMs": 235.73,
+          "responseBytes": 13971,
+          "samplesMs": [
+            235.36,
+            235.42,
+            235.49,
+            235.53,
+            235.22,
+            234.49,
+            234.72,
+            235.16,
+            234.6,
+            235.48,
+            235.2,
+            236.27,
+            237.95,
+            236.03,
+            234.69,
+            236.09,
+            236.39,
+            236.28,
+            235.14,
+            239.06
+          ]
+        },
+        {
+          "label": "ai.search",
+          "firstMs": 249.76,
+          "count": 20,
+          "minMs": 234.41,
+          "medianMs": 235.64,
+          "p95Ms": 241.83,
+          "maxMs": 246.06,
+          "meanMs": 236.69,
+          "responseBytes": 5986,
+          "samplesMs": [
+            234.95,
+            237.62,
+            236.01,
+            235.43,
+            235.57,
+            236.81,
+            235.07,
+            236.41,
+            241.83,
+            234.41,
+            235.46,
+            246.06,
+            234.95,
+            235.76,
+            235.85,
+            235.38,
+            235.45,
+            235.72,
+            235.56,
+            239.61
+          ]
+        }
+      ],
+      "plans": {
+        "recent": {
+          "planningMs": 0.1,
+          "executionMs": 0.057,
+          "plan": {
+            "type": "Limit",
+            "actualRows": 5,
+            "loops": 1,
+            "estimatedRows": 5,
+            "sharedHitBlocks": 8,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Incremental Sort",
+                "actualRows": 5,
+                "loops": 1,
+                "estimatedRows": 1374,
+                "sharedHitBlocks": 8,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "children": [
+                  {
+                    "type": "Index Scan",
+                    "actualRows": 6,
+                    "loops": 1,
+                    "estimatedRows": 1374,
+                    "sharedHitBlocks": 8,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "index": "Transaction_userId_transactionDate_idx"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "trends": {
+          "planningMs": 0.162,
+          "executionMs": 0.643,
+          "plan": {
+            "type": "Aggregate",
+            "actualRows": 797,
+            "loops": 1,
+            "estimatedRows": 1089,
+            "sharedHitBlocks": 31,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Bitmap Heap Scan",
+                "actualRows": 797,
+                "loops": 1,
+                "estimatedRows": 1097,
+                "sharedHitBlocks": 31,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "rowsRemovedByFilter": 203,
+                "children": [
+                  {
+                    "type": "Bitmap Index Scan",
+                    "actualRows": 1000,
+                    "loops": 1,
+                    "estimatedRows": 1374,
+                    "sharedHitBlocks": 2,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "index": "Transaction_userId_fingerprint_key"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "deepPage": {
+          "planningMs": 0.089,
+          "executionMs": 0.416,
+          "plan": {
+            "type": "Limit",
+            "actualRows": 20,
+            "loops": 1,
+            "estimatedRows": 20,
+            "sharedHitBlocks": 31,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Sort",
+                "actualRows": 920,
+                "loops": 1,
+                "estimatedRows": 1374,
+                "sharedHitBlocks": 31,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "children": [
+                  {
+                    "type": "Bitmap Heap Scan",
+                    "actualRows": 1000,
+                    "loops": 1,
+                    "estimatedRows": 1374,
+                    "sharedHitBlocks": 31,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "children": [
+                      {
+                        "type": "Bitmap Index Scan",
+                        "actualRows": 1000,
+                        "loops": 1,
+                        "estimatedRows": 1374,
+                        "sharedHitBlocks": 2,
+                        "sharedReadBlocks": 0,
+                        "tempReadBlocks": 0,
+                        "tempWrittenBlocks": 0,
+                        "index": "Transaction_userId_fingerprint_key"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "search": {
+          "planningMs": 0.096,
+          "executionMs": 0.479,
+          "plan": {
+            "type": "Aggregate",
+            "actualRows": 1,
+            "loops": 1,
+            "estimatedRows": 1,
+            "sharedHitBlocks": 31,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Bitmap Heap Scan",
+                "actualRows": 143,
+                "loops": 1,
+                "estimatedRows": 365,
+                "sharedHitBlocks": 31,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "rowsRemovedByFilter": 857,
+                "children": [
+                  {
+                    "type": "Bitmap Index Scan",
+                    "actualRows": 1000,
+                    "loops": 1,
+                    "estimatedRows": 1374,
+                    "sharedHitBlocks": 2,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "index": "Transaction_userId_fingerprint_key"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "transactions": 10000,
+      "insertMs": 16136.41,
+      "scenarios": [
+        {
+          "label": "dashboard.overview",
+          "firstMs": 236.93,
+          "count": 20,
+          "minMs": 234.31,
+          "medianMs": 236.69,
+          "p95Ms": 238.94,
+          "maxMs": 239.89,
+          "meanMs": 236.69,
+          "responseBytes": 586,
+          "samplesMs": [
+            236.64,
+            234.31,
+            236.23,
+            236.4,
+            236.73,
+            238.94,
+            234.71,
+            234.84,
+            237.1,
+            235.47,
+            237.29,
+            236.76,
+            238.46,
+            238.21,
+            235.25,
+            236.66,
+            237.07,
+            239.89,
+            236.84,
+            236
+          ]
+        },
+        {
+          "label": "dashboard.categories",
+          "firstMs": 235.78,
+          "count": 20,
+          "minMs": 234.04,
+          "medianMs": 236.37,
+          "p95Ms": 240.08,
+          "maxMs": 245.92,
+          "meanMs": 237.17,
+          "responseBytes": 694,
+          "samplesMs": [
+            236.36,
+            234.04,
+            235.3,
+            235.6,
+            235.95,
+            236.24,
+            236.26,
+            237.12,
+            239.62,
+            238.66,
+            245.92,
+            236.5,
+            236.22,
+            235.91,
+            240.08,
+            237.36,
+            236.16,
+            236.38,
+            236.77,
+            237.07
+          ]
+        },
+        {
+          "label": "dashboard.trends12",
+          "firstMs": 240.36,
+          "count": 20,
+          "minMs": 237.68,
+          "medianMs": 241.14,
+          "p95Ms": 245.91,
+          "maxMs": 485.57,
+          "meanMs": 253.03,
+          "responseBytes": 1394,
+          "samplesMs": [
+            239.45,
+            240.37,
+            241.35,
+            241.32,
+            245.91,
+            241.27,
+            239.28,
+            238.67,
+            237.68,
+            241.12,
+            243.42,
+            241.54,
+            241.17,
+            241.94,
+            241.73,
+            485.57,
+            239.39,
+            240.04,
+            240.69,
+            238.71
+          ]
+        },
+        {
+          "label": "dashboard.budgets",
+          "firstMs": 237.39,
+          "count": 20,
+          "minMs": 234.43,
+          "medianMs": 236.52,
+          "p95Ms": 237.63,
+          "maxMs": 237.67,
+          "meanMs": 236.41,
+          "responseBytes": 1034,
+          "samplesMs": [
+            237.67,
+            236.36,
+            237.29,
+            236.83,
+            234.65,
+            234.43,
+            237.36,
+            236.26,
+            236.5,
+            237.2,
+            236.54,
+            234.53,
+            236.14,
+            235.88,
+            236.14,
+            237.01,
+            237.63,
+            237.1,
+            236.6,
+            236.01
+          ]
+        },
+        {
+          "label": "dashboard.recent",
+          "firstMs": 236.17,
+          "count": 20,
+          "minMs": 233.24,
+          "medianMs": 234.86,
+          "p95Ms": 246.58,
+          "maxMs": 246.75,
+          "meanMs": 235.99,
+          "responseBytes": 2922,
+          "samplesMs": [
+            233.94,
+            233.24,
+            237.24,
+            234.68,
+            236.02,
+            234.73,
+            233.88,
+            235.1,
+            233.98,
+            234.36,
+            233.91,
+            235.4,
+            246.75,
+            235,
+            235.08,
+            233.67,
+            235.72,
+            234.72,
+            235.79,
+            246.58
+          ]
+        },
+        {
+          "label": "transactions.firstPage",
+          "firstMs": 249.88,
+          "count": 20,
+          "minMs": 233.88,
+          "medianMs": 235.66,
+          "p95Ms": 242.07,
+          "maxMs": 466.21,
+          "meanMs": 247.58,
+          "responseBytes": 13850,
+          "samplesMs": [
+            235.21,
+            236.1,
+            237.08,
+            236.89,
+            239.2,
+            236.11,
+            236.39,
+            235,
+            235.34,
+            234.92,
+            235.6,
+            234.64,
+            234.53,
+            466.21,
+            233.88,
+            235.1,
+            235.72,
+            236.38,
+            242.07,
+            235.22
+          ]
+        },
+        {
+          "label": "transactions.deepPage",
+          "firstMs": 236.85,
+          "count": 20,
+          "minMs": 236.43,
+          "medianMs": 237.02,
+          "p95Ms": 238.27,
+          "maxMs": 242.72,
+          "meanMs": 237.44,
+          "responseBytes": 14053,
+          "samplesMs": [
+            236.81,
+            237.23,
+            237.58,
+            236.83,
+            237.21,
+            236.94,
+            237.02,
+            237.74,
+            238.27,
+            242.72,
+            237.31,
+            236.43,
+            236.88,
+            236.77,
+            237.02,
+            237.06,
+            236.94,
+            237.01,
+            236.9,
+            238.04
+          ]
+        },
+        {
+          "label": "transactions.search",
+          "firstMs": 246.52,
+          "count": 20,
+          "minMs": 237.62,
+          "medianMs": 238.58,
+          "p95Ms": 240.8,
+          "maxMs": 243.04,
+          "meanMs": 238.96,
+          "responseBytes": 13808,
+          "samplesMs": [
+            239.04,
+            238.93,
+            238.58,
+            238.17,
+            239.14,
+            238.77,
+            238.07,
+            240.8,
+            240.48,
+            243.04,
+            237.62,
+            238.39,
+            238.13,
+            238.58,
+            238.54,
+            238.68,
+            238.15,
+            238.41,
+            238.44,
+            239.25
+          ]
+        },
+        {
+          "label": "ai.search",
+          "firstMs": 238.57,
+          "count": 20,
+          "minMs": 238.44,
+          "medianMs": 239.87,
+          "p95Ms": 254.59,
+          "maxMs": 473.86,
+          "meanMs": 253.09,
+          "responseBytes": 6126,
+          "samplesMs": [
+            239.84,
+            252.07,
+            240.23,
+            239.19,
+            239.9,
+            238.64,
+            239.63,
+            240.68,
+            239,
+            238.44,
+            473.86,
+            238.58,
+            238.96,
+            239.76,
+            240.61,
+            239.6,
+            245.41,
+            254.59,
+            240.17,
+            242.71
+          ]
+        }
+      ],
+      "plans": {
+        "recent": {
+          "planningMs": 0.096,
+          "executionMs": 0.063,
+          "plan": {
+            "type": "Limit",
+            "actualRows": 5,
+            "loops": 1,
+            "estimatedRows": 5,
+            "sharedHitBlocks": 8,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Incremental Sort",
+                "actualRows": 5,
+                "loops": 1,
+                "estimatedRows": 10000,
+                "sharedHitBlocks": 8,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "children": [
+                  {
+                    "type": "Index Scan",
+                    "actualRows": 6,
+                    "loops": 1,
+                    "estimatedRows": 10000,
+                    "sharedHitBlocks": 8,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "index": "Transaction_userId_transactionDate_idx"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "trends": {
+          "planningMs": 0.122,
+          "executionMs": 6.592,
+          "plan": {
+            "type": "Aggregate",
+            "actualRows": 7963,
+            "loops": 1,
+            "estimatedRows": 7587,
+            "sharedHitBlocks": 316,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Seq Scan",
+                "actualRows": 7963,
+                "loops": 1,
+                "estimatedRows": 7980,
+                "sharedHitBlocks": 316,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "rowsRemovedByFilter": 3037
+              }
+            ]
+          }
+        },
+        "deepPage": {
+          "planningMs": 0.086,
+          "executionMs": 3.741,
+          "plan": {
+            "type": "Limit",
+            "actualRows": 20,
+            "loops": 1,
+            "estimatedRows": 20,
+            "sharedHitBlocks": 316,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Sort",
+                "actualRows": 9020,
+                "loops": 1,
+                "estimatedRows": 10000,
+                "sharedHitBlocks": 316,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "children": [
+                  {
+                    "type": "Seq Scan",
+                    "actualRows": 10000,
+                    "loops": 1,
+                    "estimatedRows": 10000,
+                    "sharedHitBlocks": 316,
+                    "sharedReadBlocks": 0,
+                    "tempReadBlocks": 0,
+                    "tempWrittenBlocks": 0,
+                    "rowsRemovedByFilter": 1000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "search": {
+          "planningMs": 0.082,
+          "executionMs": 3.826,
+          "plan": {
+            "type": "Aggregate",
+            "actualRows": 1,
+            "loops": 1,
+            "estimatedRows": 1,
+            "sharedHitBlocks": 316,
+            "sharedReadBlocks": 0,
+            "tempReadBlocks": 0,
+            "tempWrittenBlocks": 0,
+            "children": [
+              {
+                "type": "Seq Scan",
+                "actualRows": 1429,
+                "loops": 1,
+                "estimatedRows": 2654,
+                "sharedHitBlocks": 316,
+                "sharedReadBlocks": 0,
+                "tempReadBlocks": 0,
+                "tempWrittenBlocks": 0,
+                "rowsRemovedByFilter": 9571
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "cleanup": "verified",
+  "status": "complete",
+  "connectAndProbeMs": 2799.6,
+  "finishedAt": "2026-12-05T17:56:36.463Z"
+}

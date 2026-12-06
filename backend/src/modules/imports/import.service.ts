@@ -1253,6 +1253,8 @@ export async function confirmImport(
                     await tx.transactionImport.update({
                         where: {
                             id: item.rowId,
+                            importBatchId: batchId,
+                            importBatch: { userId },
                         },
 
                         data: {
@@ -1284,6 +1286,7 @@ export async function confirmImport(
                 await tx.transactionImport.updateMany({
                     where: {
                         importBatchId: batchId,
+                        importBatch: { userId },
                         id: { in: duplicateIds },
                     },
 

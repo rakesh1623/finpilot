@@ -1,3 +1,4 @@
+import { validateImportSignature, validateXlsxArchive } from "../../../utils/upload-policy.js";
 
 import path from "node:path";
 
@@ -46,7 +47,9 @@ function validateDimensions(
 function readCsv(
     buffer: Buffer
 ): SpreadsheetData {
+    validateImportSignature(".csv", buffer);
     let rows: SpreadsheetCell[][];
+    let count = 0;
 
     try {
         rows = parse(buffer, {
@@ -55,8 +58,15 @@ function readCsv(
             skip_empty_lines: false,
             relax_column_count: true,
             max_record_size: 16384,
+            on_record: (row: string[]) => {
+                if (++count > MAX_SPREADSHEET_ROWS || row.length > MAX_COLUMNS) {
+                    throw new AppError(400, "Spreadsheet exceeds supported dimensions");
+                }
+                return row;
+            },
         });
-    } catch {
+    } catch (error) {
+        if (error instanceof AppError) throw error;
         throw new AppError(
             400,
             "Unable to read the CSV file"
@@ -72,45 +82,12 @@ function readCsv(
     };
 }
 
-function validateExcelSignature(
-    extension: string,
-    buffer: Buffer
-) {
-    const oleSignature = Buffer.from(
-        "d0cf11e0a1b11ae1",
-        "hex"
-    );
-
-    const zipSignature = Buffer.from(
-        "504b0304",
-        "hex"
-    );
-
-    const valid =
-        extension === ".xls"
-            ? buffer
-                .subarray(0, 8)
-                .equals(oleSignature)
-            : buffer
-                .subarray(0, 4)
-                .equals(zipSignature);
-
-    if (!valid) {
-        throw new AppError(
-            400,
-            "The file content does not match its Excel extension"
-        );
-    }
-}
-
 function readExcel(
     extension: string,
     buffer: Buffer
 ): SpreadsheetData {
-    validateExcelSignature(
-        extension,
-        buffer
-    );
+    validateImportSignature(extension, buffer);
+    if (extension === ".xlsx") validateXlsxArchive(buffer);
 
     try {
         const workbook = read(buffer, {
@@ -194,7 +171,7 @@ function readExcel(
 
                 // Reject formulas in mapped
                 // transaction fields later.
-                if (cell.f || cell.t === "e") {
+                if (typeof cell.f === "string" || "F" in cell || cell.t === "e") {
                     row.push(
                         "[UNSUPPORTED_CELL]"
                     );
@@ -208,6 +185,7 @@ function readExcel(
                     typeof value === "number" ||
                     typeof value === "boolean"
                 ) {
+                    if (typeof value === "string" && value.length > 16384) throw new AppError(400, "Spreadsheet cell exceeds supported length");
                     row.push(value);
                 } else {
                     row.push(null);

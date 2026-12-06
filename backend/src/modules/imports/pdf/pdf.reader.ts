@@ -18,6 +18,8 @@ const MAX_PDF_SIZE = 5 * 1024 * 1024;
 const MAX_PAGES = 50;
 
 const MAX_TEXT_ITEMS = 100_000;
+const MAX_TEXT_CHARS = 2_000_000;
+const MAX_ITEM_CHARS = 16_384;
 
 const LINE_TOLERANCE = 1.5;
 
@@ -93,6 +95,7 @@ export async function readPdf(
         data: Uint8Array.from(buffer),
         stopAtErrors: true,
         useSystemFonts: true,
+        verbosity: 0,
     });
 
     try {
@@ -112,6 +115,7 @@ export async function readPdf(
         const pages: PdfPage[] = [];
 
         let totalTextItems = 0;
+        let totalTextChars = 0;
 
         for (
             let pageNumber = 1;
@@ -129,60 +133,33 @@ export async function readPdf(
                         scale: 1,
                     });
 
-                const content =
-                    await page.getTextContent();
-
-                totalTextItems +=
-                    content.items.length;
-
-                if (
-                    totalTextItems >
-                    MAX_TEXT_ITEMS
-                ) {
-                    throw new AppError(
-                        400,
-                        "PDF contains too much text"
-                    );
+                if (!Number.isFinite(viewport.width) || !Number.isFinite(viewport.height) || viewport.width <= 0 || viewport.height <= 0) {
+                    throw new AppError(422, "Invalid PDF page dimensions");
                 }
-
-                const items:
-                    PositionedText[] = [];
-
-                for (
-                    const item of content.items
-                ) {
-                    if (!("str" in item)) {
-                        continue;
+                const items: PositionedText[] = [];
+                // Read text incrementally; do not first materialize an entire page's text.
+                const reader = page.streamTextContent().getReader();
+                let finished = false;
+                try {
+                    for (; ;) {
+                        const { done, value } = await reader.read();
+                        if (done) { finished = true; break; }
+                        totalTextItems += value.items.length;
+                        if (totalTextItems > MAX_TEXT_ITEMS) throw new AppError(413, "PDF contains too much text");
+                        for (const item of value.items) {
+                            if (!("str" in item)) continue;
+                            totalTextChars += item.str.length;
+                            if (item.str.length > MAX_ITEM_CHARS || totalTextChars > MAX_TEXT_CHARS) throw new AppError(413, "PDF contains too much text");
+                            const text = item.str.trim();
+                            if (!text) continue;
+                            const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+                            if (!Number.isFinite(x) || !Number.isFinite(y)) throw new AppError(422, "Invalid PDF text coordinates");
+                            items.push({ text, x, y });
+                        }
                     }
-
-                    const text =
-                        item.str.trim();
-
-                    if (!text) continue;
-
-                    // Convert PDF coordinates
-                    // into top-left coordinates.
-                    const [x, y] =
-                        viewport.convertToViewportPoint(
-                            item.transform[4],
-                            item.transform[5]
-                        );
-
-                    if (
-                        !Number.isFinite(x) ||
-                        !Number.isFinite(y)
-                    ) {
-                        throw new AppError(
-                            422,
-                            "Invalid PDF text coordinates"
-                        );
-                    }
-
-                    items.push({
-                        text,
-                        x,
-                        y,
-                    });
+                } finally {
+                    if (!finished) await reader.cancel().catch(() => undefined);
+                    reader.releaseLock();
                 }
 
                 if (items.length === 0) {
