@@ -1,8 +1,8 @@
 import { AppError } from "../../utils/AppError.js";
 import {
-    AI_LIMITS, assertAnswerSize, encodeToolResult, prepareCopilotInput,
+    AI_LIMITS, assertAnswerSize, encodeToolResult, prepareCopilotInput, parseBoundedToolArguments,
     requireAnswer, validateRoundCalls,
-    type CopilotInput, type FinancialToolName, type HistoryMessage,
+    type CopilotInput, type FinancialToolName, type HistoryMessage, type FinancialCall,
 } from "./ai-security.js";
 
 export type ModelRound = { status: unknown; calls: readonly unknown[]; text: string };
@@ -16,10 +16,24 @@ export type CopilotRunnerOptions = {
     onEvent?: (event: "reset" | "tool_start" | "tool_end", data: unknown) => void;
 };
 
+// All current tool schemas accept flat primitive fields. Canonicalize only
+// that shape; never coerce values or alter the arguments sent to validation.
+// Invalid/nested arguments use exact raw identity instead.
+function toolRequestKey(call: FinancialCall): string {
+    const args = parseBoundedToolArguments(call.arguments);
+    const flat = args && Object.values(args).every(value => value === null ||
+        typeof value === "string" || typeof value === "boolean" ||
+        (typeof value === "number" && Number.isFinite(value)));
+    return JSON.stringify([call.name, flat ? "flat" : "raw", flat
+        ? Object.entries(args!).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+        : call.arguments]);
+}
+
 export async function runCopilot(options: CopilotRunnerOptions) {
     const { signal, requestRound, executeTool, onEvent } = options;
     const input = prepareCopilotInput(options.history, options.message);
     const seen = new Set<string>();
+    const executed = new Set<string>();
     const toolsUsed: string[] = [];
     let resultBytes = 0;
 
@@ -35,6 +49,11 @@ export async function runCopilot(options: CopilotRunnerOptions) {
         if (response.text.length) onEvent?.("reset", { reason: "additional_tool_execution" });
         for (const call of calls) {
             signal?.throwIfAborted();
+            const key = toolRequestKey(call);
+            if (executed.has(key)) {
+                throw new AppError(502, "AI repeated a financial tool request. Please try a narrower question.");
+            }
+            executed.add(key);
             onEvent?.("tool_start", { name: call.name });
             const result = await executeTool(call.name, call.arguments);
             signal?.throwIfAborted();

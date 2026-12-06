@@ -1,9 +1,10 @@
+import { meterAIRequest } from "../../lib/ai-usage.js";
 
 import { zodTextFormat } from "openai/helpers/zod";
 
 import { openai } from "../../lib/openai.js";
 import { env } from "../../config/env.js";
-import { AppError } from "../../utils/AppError.js";
+import { withProviderCall } from "../../lib/ai-request.js";
 
 import {
     receiptExtractionSchema,
@@ -74,47 +75,50 @@ RULES:
 `;
 
 export async function extractReceiptData(
-    imageBuffer: Buffer
+    userId: string,
+    imageBuffer: Buffer,
+    signal: AbortSignal
 ) {
     const imageUrl =
         `data:image/jpeg;base64,${imageBuffer.toString("base64")}`;
 
-    const response = await openai.responses.parse({
-        model: env.OPENAI_VISION_MODEL,
+    const meter = meterAIRequest(userId, "receipt");
+    const response = await withProviderCall(signal, providerSignal => meter.run(providerSignal, async recordUsage => {
+        const response = await openai.responses.parse({
+            model: env.OPENAI_VISION_MODEL,
 
-        instructions: extractionInstructions,
+            instructions: extractionInstructions,
 
-        input: [
-            {
-                role: "user",
-                content: [
-                    {
-                        type: "input_text",
-                        text: "Extract the transaction from this image.",
-                    },
-                    {
-                        type: "input_image",
-                        image_url: imageUrl,
-                        detail: "high",
-                    },
-                ],
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_text",
+                            text: "Extract the transaction from this image.",
+                        },
+                        {
+                            type: "input_image",
+                            image_url: imageUrl,
+                            detail: "high",
+                        },
+                    ],
+                },
+            ],
+
+            text: {
+                format: zodTextFormat(
+                    receiptExtractionSchema,
+                    "receipt_extraction"
+                ),
             },
-        ],
 
-        text: {
-            format: zodTextFormat(
-                receiptExtractionSchema,
-                "receipt_extraction"
-            ),
-        },
-
-        max_output_tokens: 1500,
-        store: false,
-    }).catch(() => {
-        // SDK parsing/validation failures and provider errors are not client errors.
-        // Never expose the raw model response or upstream exception.
-        throw new AppError(502, "AI could not extract receipt information");
-    });
+            max_output_tokens: 1500,
+            store: false,
+        }, { signal: providerSignal });
+        recordUsage(response.usage);
+        return response;
+    }));
 
     return validateReceiptModelOutput(response.status, response.output_parsed);
 }

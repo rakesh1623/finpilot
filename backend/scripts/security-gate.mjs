@@ -7,15 +7,15 @@ import { parseEnv } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Minimum baseline, not a fixed ceiling. New *.test.ts/mjs files are included.
-export const UNIT_MIN = 557;
-export const DB_MIN = 112;
+export const UNIT_MIN = 715;
+export const DB_MIN = 120;
 const requiredUnit = [
     'reconciliation-policy', 'source-integrity', 'statement-integrity-contract',
     'fallback-duplicate', 'row-consistency', 'financial-math', 'financial-summary',
     'auth-policy', 'auth-contract', 'authorization-contract', 'api-protection',
     'api-protection.http', 'upload-policy', 'upload-security.http', 'document-security',
     'ai-security', 'ai-security-contract',
-].map(name => `${name}.test.ts`).concat('security-gate.test.mjs', 'performance-policy.test.mjs', 'performance-gate.test.mjs');
+].map(name => `${name}.test.ts`).concat('security-gate.test.mjs', 'performance-policy.test.mjs', 'performance-gate.test.mjs', 'ai-reliability.test.ts', 'ai-reliability-contract.test.mjs', 'ai-usage.test.ts', 'ai-usage-contract.test.mjs', 'ai-efficiency.test.ts', 'observability.test.ts', 'observability-contract.test.mjs', 'operational-metrics.test.ts', 'operational-metrics-contract.test.mjs', 'monitoring.test.ts', 'monitoring-contract.test.mjs');
 const requiredDb = [
     'financial-services', 'import-integrity', 'auth-session', 'authorization',
     'ai-security', 'security-regression', 'financial-read-models',
@@ -68,6 +68,11 @@ export function childEnvironment(parent, databaseUrl, emptyEnvPath) {
         IMPORT_SOURCE_SECRET: randomBytes(32).toString('hex'), IMPORT_INTEGRITY_SECRET: randomBytes(32).toString('hex'),
         FRONTEND_URL: 'http://localhost:3000', TRUST_PROXY_CIDRS: '',
         OPENAI_API_KEY: 'test-only-not-a-real-api-key', OPENAI_MODEL: 'gpt-4.1-mini', OPENAI_VISION_MODEL: 'gpt-4.1-mini',
+        // Pin synthetic pricing and budgets, not just the model names. A later
+        // .env loader (including Prisma's) must not fill these from development.
+        FINPILOT_AI_PRICING_JSON: JSON.stringify({ 'gpt-4.1-mini': { inputUsdPerMillion: '0.40', outputUsdPerMillion: '1.60' } }),
+        FINPILOT_AI_USER_DAILY_USD: '1.00', FINPILOT_AI_GLOBAL_DAILY_USD: '10.00',
+        FINPILOT_MONITORING_TOKEN: '', // Never inherit a real monitoring credential.
         DOTENV_CONFIG_PATH: emptyEnvPath, DOTENV_CONFIG_QUIET: 'true',
     };
 }

@@ -1,3 +1,5 @@
+import { markRequestFailure } from "../../utils/privacy-log.js";
+import { AI_DEADLINES, checkAIActive, withAIDeadline, withClientCancellation } from "../../lib/ai-request.js";
 
 import { Request, Response } from "express";
 
@@ -34,15 +36,10 @@ export async function chat(
   const { message, conversationId } =
     chatSchema.parse(req.body);
 
-  const result = await askFinancialCopilot(
-    req.user!.userId,
-    message,
-    conversationId
-  );
-
-  return res.status(200).json({
-    success: true,
-    data: result,
+  return withClientCancellation(res, async signal => {
+    const result = await askFinancialCopilot(req.user!.userId, message, conversationId, signal);
+    checkAIActive(signal);
+    return res.status(200).json({ success: true, data: result });
   });
 }
 
@@ -140,64 +137,29 @@ export async function streamChat(
 
   const userId = req.user!.userId;
 
-  // Validate conversation ownership before sending
-  // the SSE response headers.
-  const history = conversationId
-    ? await getConversationContext(
-      userId,
-      conversationId
-    )
-    : [];
-
-  if (res.destroyed) {
-    return;
-  }
-
-  const sse = createSSEStream(res);
-
-  // Overall request deadline.
-  const signal = AbortSignal.any([
-    sse.signal,
-    AbortSignal.timeout(120000),
-  ]);
-
-  try {
-    await streamFinancialCopilot({
-      userId,
-      message,
-      conversationId,
-      history,
-      signal,
-      send: sse.send,
-    });
-  } catch (error) {
-    console.error("[SSE] Streaming error");
-
-    if (sse.signal.aborted) {
-      return;
-    }
-
-    if (signal.aborted) {
-      sse.send("error", {
-        message: "AI request timed out",
+  return withClientCancellation(res, async clientSignal => {
+    let sse: ReturnType<typeof createSSEStream> | undefined;
+    try {
+      await withAIDeadline(AI_DEADLINES.copilotMs, clientSignal, async signal => {
+        // Ownership must be validated before sending SSE headers.
+        const history = conversationId ? await getConversationContext(userId, conversationId) : [];
+        checkAIActive(signal);
+        sse = createSSEStream(res);
+        await streamFinancialCopilot({
+          userId, message, conversationId, history, signal,
+          send: sse.send,
+        });
       });
-
-      return;
+    } catch (error) {
+      if (clientSignal.aborted || res.destroyed) return;
+      if (!sse) throw error;
+      markRequestFailure(error instanceof AppError ? error.statusCode : 500);
+      sse.send("error", {
+        statusCode: error instanceof AppError ? error.statusCode : 500,
+        message: error instanceof AppError ? error.message : "Unable to complete AI response",
+      });
+    } finally {
+      sse?.close();
     }
-
-    const statusCode =
-      error instanceof AppError
-        ? error.statusCode
-        : 500;
-
-    sse.send("error", {
-      statusCode,
-      message:
-        error instanceof AppError
-          ? error.message
-          : "Unable to complete AI response",
-    });
-  } finally {
-    sse.close();
-  }
+  });
 }

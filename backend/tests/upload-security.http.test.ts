@@ -46,14 +46,13 @@ test("receipt signature must match declared MIME",async()=>harness(async h=>{awa
 test("import gate held during multipart parsing; same-user upload and confirmation blocked",async()=>harness(async h=>{const pending=h.post("/slow",form());await h.entered;await expect(await h.post("/upload",form()),429);assert.equal(h.parsed(),0);await expect(await h.post("/confirm",""),429);await expect(await h.post("/upload",form(),"B"),200);h.release();await expect(await pending,200);await expect(await h.post("/upload",form()),200);}));
 
 test("actual HTTP logger omits query, headers, body and raw error",async()=>{
-    const {pinoHttp}=await import("pino-http");
-    const {privacyHttpOptions}=await import("../src/utils/privacy-log.js");
+    const {createRequestLogger}=await import("../src/utils/privacy-log.js");
     let logs="";
-    const app=express();app.use(express.json());app.use(pinoHttp(privacyHttpOptions,{write:(line:string)=>{logs+=line;}}));
+    const app=express();app.use(createRequestLogger(event=>{logs+=JSON.stringify(event);}));app.use(express.json());
     app.post("/private",(_req,_res)=>{throw new Error("private-error-marker");});app.use(errorHandler);
     const server=app.listen(0,"127.0.0.1");
     try{await once(server,"listening");const url=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         await expect(await fetch(url+"/private?search=private-query-marker",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer private-token-marker",cookie:"session=private-cookie-marker"},body:JSON.stringify({description:"private-body-marker"})}),500);
-        assert.match(logs,/Request failed/);assert.match(logs,/500/);assert.ok(!logs.includes("private-"));
+        assert.match(logs,/"outcome":"failed"/);assert.match(logs,/500/);assert.ok(!logs.includes("private-"));
     }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
 });

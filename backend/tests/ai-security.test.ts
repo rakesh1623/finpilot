@@ -160,11 +160,11 @@ test("repeated call ID does not execute twice", async () => {
     await assert.rejects(h.run(), status(502)); assert.equal(h.executions.length, 1);
 });
 test("five calls and six model rounds maximum with tools disabled on final round", async () => {
-    const h = harness([...Array.from({ length: 5 }, (_, i) => complete([call({ call_id: `call_${i}` })])), complete([], "Done")]);
+    const h = harness([...Array.from({ length: 5 }, (_, i) => complete([call({ call_id: `call_${i}`, arguments: JSON.stringify({ month: i + 1, year: 2026 }) })])), complete([], "Done")]);
     await h.run(); assert.equal(h.executions.length, 5); assert.equal(h.requests.length, 6); assert.equal(h.requests[5].allowTools, false);
 });
 test("model ignoring final tool-disabled request cannot execute sixth call", async () => {
-    const h = harness(Array.from({ length: 6 }, (_, i) => complete([call({ call_id: `call_${i}` })])));
+    const h = harness(Array.from({ length: 6 }, (_, i) => complete([call({ call_id: `call_${i}`, arguments: JSON.stringify({ month: i + 1, year: 2026 }) })])));
     await assert.rejects(h.run(), status(502)); assert.equal(h.executions.length, 5);
 });
 test("tool validation error can be reported to model without echoing arguments", async () => {

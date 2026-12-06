@@ -1,10 +1,11 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { pinoHttp } from "pino-http";
-import { privacyHttpOptions } from "./utils/privacy-log.js";
+import { createRequestLogger } from "./utils/privacy-log.js";
 
 import { env } from "./config/env.js";
+import { prisma } from "./lib/prisma.js";
+import { createMonitoringHandlers, createReadinessProbe } from "./lib/monitoring.js";
 import { notFoundHandler } from "./middleware/notFound.middleware.js";
 import { errorHandler } from "./middleware/error.middleware.js";
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -23,15 +24,21 @@ import {
 import { apiProtection } from "./middleware/api-protection.middleware.js";
 import { parseTrustedProxies } from "./utils/api-protection.js";
 
+const monitoring = createMonitoringHandlers(
+    createReadinessProbe(() => prisma.$queryRaw`SELECT 1`),
+    process.env.FINPILOT_MONITORING_TOKEN,
+);
 const app = express();
 app.set("trust proxy", parseTrustedProxies(env.TRUST_PROXY_CIDRS));
 
+// Observe requests before CORS, admission and body parsing.
+app.use(createRequestLogger());
 app.use(helmet());
 
 app.use(cors({
     origin: new URL(env.FRONTEND_URL).origin,
     credentials: true,
-    exposedHeaders: ["Retry-After"]
+    exposedHeaders: ["Retry-After", "X-Request-Id"]
 }));
 
 // Never allow shared caches to store authenticated financial or auth responses.
@@ -40,16 +47,18 @@ app.use("/api/v1", (_req, res, next) => {
     next();
 });
 
+// Cheap liveness must remain available even when application admission is saturated.
+// It does not access the database or AI provider. Keep readiness and metrics limited.
+app.get("/api/v1/health/live", monitoring.live);
+
 // Admission before body parsing and session database queries.
 app.use("/api/v1", apiProtection.ip, apiProtection.global);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
-
-app.use(
-    pinoHttp(privacyHttpOptions)
-);
 app.use(csrfProtection);
+app.get("/api/v1/health/ready", monitoring.ready);
+app.get("/api/v1/health/metrics", monitoring.metrics);
 app.get("/api/v1/health", (req, res) => {
     res.status(200).json({
         success: true,

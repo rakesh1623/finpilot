@@ -1,3 +1,4 @@
+import { checkAIActive, withClientCancellation } from "../../lib/ai-request.js";
 import { receiptFilename } from "../../utils/upload-policy.js";
 
 import type {
@@ -33,22 +34,26 @@ export async function scan(
         );
     }
 
-    const result = await scanReceipt(
-        req.user!.userId,
-        receiptFilename(req.file.buffer, req.file.mimetype),
-        req.file.buffer
-    );
+    const file = req.file;
+    return withClientCancellation(res, async signal => {
+        const result = await scanReceipt(
+            req.user!.userId,
+            receiptFilename(file.buffer, file.mimetype),
+            file.buffer, signal
+        );
 
-    res.status(
-        result.alreadyScanned ? 200 : 201
-    ).json({
-        success: true,
+        checkAIActive(signal);
+        res.status(
+            result.alreadyScanned ? 200 : 201
+        ).json({
+            success: true,
 
-        message: result.alreadyScanned
-            ? "Receipt already scanned"
-            : "Receipt extracted successfully",
+            message: result.alreadyScanned
+                ? "Receipt already scanned"
+                : "Receipt extracted successfully",
 
-        data: result,
+            data: result,
+        });
     });
 }
 

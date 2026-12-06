@@ -1,3 +1,4 @@
+import { AI_DEADLINES, checkAIActive, withAIDeadline } from "../../lib/ai-request.js";
 
 import { Prisma } from "../../../generated/prisma/index.js";
 
@@ -182,9 +183,15 @@ async function checkReviewDuplicate(
 export async function scanReceipt(
     userId: string,
     filename: string,
-    buffer: Buffer
+    buffer: Buffer,
+    parent?: AbortSignal
 ) {
+    return withAIDeadline(AI_DEADLINES.receiptMs, parent, signal => scanReceiptActive(userId, filename, buffer, signal));
+}
+
+async function scanReceiptActive(userId: string, filename: string, buffer: Buffer, signal: AbortSignal) {
     const image = await prepareReceiptImage(buffer);
+    checkAIActive(signal);
 
     // Avoid repeated AI calls for the same image.
     const existing = await prisma.receiptScan.findFirst({
@@ -198,6 +205,7 @@ export async function scanReceipt(
         },
     });
 
+    checkAIActive(signal);
     if (existing) {
         return {
             receipt: existing,
@@ -207,8 +215,9 @@ export async function scanReceipt(
 
     // External AI request stays outside DB transactions.
     const extracted = await extractReceiptData(
-        image.buffer
+        userId, image.buffer, signal
     );
+    checkAIActive(signal);
 
     const categories = await prisma.category.findMany({
         where: {
@@ -225,6 +234,7 @@ export async function scanReceipt(
         },
     });
 
+    checkAIActive(signal);
     let categoryId: string | null = null;
 
     if (extracted.type) {
@@ -266,6 +276,7 @@ export async function scanReceipt(
         reviewedData
     );
 
+    checkAIActive(signal);
     const receipt = await prisma.receiptScan.create({
         data: {
             userId,

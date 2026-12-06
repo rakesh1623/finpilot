@@ -1,3 +1,4 @@
+import { markRequestFailure } from "../utils/privacy-log.js";
 
 import { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
@@ -11,6 +12,7 @@ export function errorHandler(
     next: NextFunction
 ) {
     if (res.headersSent) {
+        markRequestFailure(500);
         // Do not forward a raw provider/parser error to Express default logging.
         return next(new Error("Request failed after response started"));
     }
@@ -64,8 +66,6 @@ export function errorHandler(
             message: err.message,
         });
     }
-
-    console.error("Unhandled API error");
 
     return res.status(500).json({
         success: false,
